@@ -1,0 +1,1 @@
+{"name":"paywise","private":true,"version":"0.1.0","type":"module","scripts":{"dev":"npm --prefix app run dev","build":"npm --prefix app run build"}}

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1360 384" role="img" aria-labelledby="title">
+  <title id="title">PayWise</title>
+  <path fill="#E9542F" d="M80 180a128 128 0 0 1 256 0z"/>
+  <path fill="#19181E" d="M48 204h256a128 128 0 0 1-256 0z"/>
+  <text x="460" y="259" fill="#19181E" font-family="Manrope, Arial, sans-serif" font-size="184" font-weight="800" letter-spacing="-12">pay</text>
+  <text x="833" y="259" fill="#C64120" font-family="Manrope, Arial, sans-serif" font-size="184" font-weight="800" letter-spacing="-12">wise</text>
+</svg>

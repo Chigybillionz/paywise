@@ -1,0 +1,9 @@
+node_modules/
+app/node_modules/
+app/dist/
+target/
+.env
+app/.env
+*.wasm
+*.tsbuildinfo
+contracts/paywise/test_snapshots/
