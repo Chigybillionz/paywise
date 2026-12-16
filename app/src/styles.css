@@ -29,3 +29,12 @@
 .confirmed-tag{gap:6px}
 .confirmed-tag svg{flex:none;color:#56865a}
 @media(max-width:620px){.network-pill{font-size:0;gap:0}.network-pill svg{width:17px;height:17px;color:#4d7352}.live-eyebrow{font-size:9px}.chain-badge{padding:6px 8px}.chain-badge svg{width:14px;height:14px}.live-card-foot>span svg{width:15px;height:15px}.member-status{font-size:10px}}
+
+/* Mobile contrast and type scale: keep secondary information readable at phone width. */
+:root{--muted:#536158;--quiet:#68766c}
+.eyebrow{color:#4d654f}
+.page-intro,.live-subtitle,.section-description,.cycle-explainer,.member-card-foot>span{color:#536158}
+.live-card-foot,.live-card-foot a,.member-details small,.rotation-item small,.event-copy small,.group-listing-copy small,.app-footer{color:#5f6d62}
+.metric>span,.metric>small,.rep-breakdown span{color:#58675d}
+.count-chip{color:#405e45}
+@media(max-width:620px){.eyebrow{font-size:10px;letter-spacing:.85px}.live-eyebrow{font-size:10px}.page-intro{font-size:14px}.live-subtitle{font-size:12px}.metric>span,.metric>small{font-size:11px}.member-details small,.rotation-item small,.event-copy small,.group-listing-copy small{font-size:11px}.member-status{font-size:11px}.count-chip{font-size:11px}.cycle-explainer,.section-description,.live-card-foot{font-size:12px}.mobile-nav button{font-size:11px}.app-footer{font-size:11px}}
