@@ -2,7 +2,7 @@
 
 ## Browser wallet and transactions
 
-- [ ] Install Freighter in Chrome and set it to Stellar Testnet.
+- [ ] Verify Freighter is enabled for the PayWise Chrome profile and set it to Stellar Testnet.
 - [ ] Verify Freighter connection, public address display, and testnet network detection.
 - [ ] Wire group creation to the Soroban contract and show the fixed payout order before signing.
 - [ ] Implement invite links/codes and the authenticated on-chain join flow.

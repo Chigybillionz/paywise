@@ -12,7 +12,7 @@ function App(){
  const [chainGroup,setChainGroup]=useState<ChainGroup|null>(null); const [chainError,setChainError]=useState('');
  useEffect(()=>{let live=true;readTestnetGroup().then(group=>{if(live)setChainGroup(group)}).catch(error=>{if(live)setChainError(error instanceof Error?error.message:'Could not read the testnet group.')});return()=>{live=false}},[]);
  const notify=(s:string)=>{setNotice(s);setTimeout(()=>setNotice(''),3500)};
- const connect=async()=>{try{setWallet(await connectFreighter());notify('Wallet connected. Switch Freighter to Stellar Testnet.')}catch(e){notify(e instanceof Error?e.message:'Could not connect wallet.')}};
+ const connect=async()=>{try{const result=await connectFreighter();setWallet(result.address);if(result.isTestnet){notify('Freighter connected on Stellar Testnet.')}else if(result.networkError){notify('Wallet connected, but Freighter network could not be checked: '+result.networkError)}else{notify('Wallet connected on '+(result.network||'an unknown network')+'. Switch Freighter to Stellar Testnet.')}}catch(e){notify(e instanceof Error?e.message:'Could not connect wallet.')}};
  const contribute=()=>{if(!paid){setPaid(true);notify('Demo contribution recorded locally. No wallet transaction was sent.');}};
  const nav=[['overview','Overview',LayoutDashboard],['groups','My groups',Users],['ledger','Activity',ArrowDownLeft],['reputation','My reputation',ShieldCheck]] as const;
  const paidCount=members.filter(m=>m.paid).length+(paid?1:0); const allDone=paidCount===members.length;
