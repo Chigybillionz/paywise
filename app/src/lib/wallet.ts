@@ -1,4 +1,4 @@
-import { getNetwork, isConnected, requestAccess } from '@stellar/freighter-api';
+import { getNetwork, isConnected, requestAccess, signTransaction } from '@stellar/freighter-api';
 import { Networks } from '@stellar/stellar-sdk';
 
 export type FreighterConnection = {
@@ -26,4 +26,22 @@ export async function connectFreighter():Promise<FreighterConnection> {
   network: currentNetwork.network,
   isTestnet: currentNetwork.networkPassphrase === Networks.TESTNET,
  };
+}
+
+export async function signWithFreighter(transactionXdr: string, address?: string): Promise<string> {
+ const ready = await isConnected();
+ if (ready.error) throw new Error(ready.error.message);
+ if (!ready.isConnected) throw new Error('Freighter is not available in this browser.');
+ const currentNetwork = await getNetwork();
+ if (currentNetwork.error) throw new Error(currentNetwork.error.message);
+ if (currentNetwork.networkPassphrase !== Networks.TESTNET) {
+  throw new Error('Switch Freighter to Stellar Testnet before signing.');
+ }
+ const signed = await signTransaction(transactionXdr, {
+  networkPassphrase: Networks.TESTNET,
+  address,
+ });
+ if (signed.error) throw new Error(signed.error.message);
+ if (!signed.signedTxXdr) throw new Error('Freighter did not return a signed transaction.');
+ return signed.signedTxXdr;
 }

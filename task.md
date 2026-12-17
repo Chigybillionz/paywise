@@ -4,23 +4,23 @@
 
 - [ ] Verify Freighter is enabled for the PayWise Chrome profile and set it to Stellar Testnet.
 - [ ] Verify Freighter connection, public address display, and testnet network detection.
-- [ ] Wire group creation to the Soroban contract and show the fixed payout order before signing.
-- [ ] Implement invite links/codes and the authenticated on-chain join flow.
-- [ ] Wire contributions to the contract with confirmation, pending, success, and error states.
-- [ ] Keep demo actions visibly separate from real testnet transactions.
+- [x] Wire group creation to the Soroban contract and show the fixed payout order before signing.
+- [x] Implement invite links/codes and the authenticated on-chain join flow.
+- [x] Wire contributions to the contract with confirmation, pending, success, and error states.
+- [x] Keep demo actions visibly separate from real testnet transactions.
 
 ## Live group experience
 
-- [ ] Replace sample dashboard balances, cycle details, member names, and statuses with contract data.
-- [ ] Load contribution and payout history with real transaction hashes and Stellar Expert links.
-- [ ] Show late-member and reputation state from contract data, including the grace period.
+- [x] Replace sample dashboard balances, cycle details, member names, and statuses with contract data.
+- [x] Load contribution and payout history with real transaction hashes and Stellar Expert links.
+- [x] Show late-member and reputation state from contract data, including the grace period.
 - [ ] Verify the browser flow end to end with four funded testnet wallets and record the resulting hashes.
 
 ## Project completion
 
 - [ ] Add the canonical `PayWise-PRD.md` to the project if it should live in this repository.
 - [ ] Review the npm dependency vulnerabilities reported during install and reduce the production bundle size.
-- [ ] Initialize Git and publish the repository when ready; keep `.env` files and all secret material out of Git.
+- [x] Initialize Git and publish the repository when ready; keep `.env` files and all secret material out of Git.
 - [ ] Update the README with any new browser transaction IDs and current demo/roadmap status.
 
 ## Roadmap (not MVP blockers)

@@ -1,4 +1,15 @@
-export type HistoryKind = 'Payout' | 'Contribution' | 'Member joined' | 'Group created';
+import { nativeToScVal, rpc, scValToNative } from '@stellar/stellar-sdk';
+import { rpcUrl } from './stellar';
+
+export type HistoryKind =
+  | 'Payout'
+  | 'Contribution'
+  | 'Member joined'
+  | 'Group created'
+  | 'Late payment'
+  | 'Default'
+  | 'Group cancelled';
+
 export type HistoryEntry = {
   kind: HistoryKind;
   member: string;
@@ -6,6 +17,17 @@ export type HistoryEntry = {
   note: string;
   hash: string;
 };
+
+const contractId = import.meta.env.VITE_CONTRACT_ID as string | undefined;
+const server = new rpc.Server(rpcUrl);
+
+const shortAddr = (value: string) => (value ? `${value.slice(0, 6)}…${value.slice(-4)}` : 'Member');
+const formatXlm = (stroops: unknown) => `${(Number(stroops ?? 0) / 10_000_000).toFixed(2)} XLM`;
+
+function labelForAddress(address: string, members: string[]): string {
+  const idx = members.indexOf(address);
+  return idx >= 0 ? `Member ${idx + 1} (${shortAddr(address)})` : shortAddr(address);
+}
 
 // Confirmed testnet transactions for group 0, collected from the completed first cycle.
 export const testnetHistory: HistoryEntry[] = [
@@ -20,3 +42,103 @@ export const testnetHistory: HistoryEntry[] = [
   { kind:'Member joined', member:'Member 1', note:'Group setup', hash:'e7e588641e6cd339b231c183a36f4f6840caf38fd0609a821898d844b0994192' },
   { kind:'Group created', member:'Organiser', note:'PayWise test cycle 1 · 4 members', hash:'1d234c4281930760e16acc4a16a5815cabcc29b52a9dfcb5df7ff745d71bbc8f' },
 ];
+
+export async function loadGroupHistory(groupId: number, members: string[]): Promise<{
+  entries: HistoryEntry[];
+  source: 'live-rpc' | 'archived-cycle-1';
+}> {
+  if (!contractId) {
+    return { entries: groupId === 0 ? testnetHistory : [], source: 'archived-cycle-1' };
+  }
+
+  try {
+    const latest = await server.getLatestLedger();
+    // Soroban public RPC retains recent ledgers (~17,280 ledgers ≈ 24h); query from ~16,000 ledgers back.
+    const startLedger = Math.max(1, latest.sequence - 16_000);
+    const groupTopic = nativeToScVal(BigInt(groupId), { type: 'u64' }).toXDR('base64');
+
+    const response = await server.getEvents({
+      startLedger,
+      filters: [
+        {
+          type: 'contract',
+          contractIds: [contractId],
+          topics: [['*', groupTopic]],
+        },
+      ],
+      limit: 100,
+    });
+
+    const parsed: HistoryEntry[] = [];
+    for (const ev of [...response.events].reverse()) {
+      if (!ev.inSuccessfulContractCall || ev.topic.length === 0) continue;
+      const name = String(scValToNative(ev.topic[0]) ?? '');
+      const val = scValToNative(ev.value);
+      const time = ev.ledgerClosedAt ? new Date(ev.ledgerClosedAt).toLocaleDateString() : 'On-chain';
+
+      if (name === 'payout' && Array.isArray(val)) {
+        parsed.push({
+          kind: 'Payout',
+          member: labelForAddress(String(val[0]), members),
+          amount: formatXlm(val[1]),
+          note: `Automatic payout · ${time}`,
+          hash: ev.txHash,
+        });
+      } else if (name === 'contrib' && Array.isArray(val)) {
+        parsed.push({
+          kind: 'Contribution',
+          member: labelForAddress(String(val[0]), members),
+          amount: formatXlm(val[1]),
+          note: `On-chain contribution · ${time}`,
+          hash: ev.txHash,
+        });
+      } else if (name === 'joined') {
+        parsed.push({
+          kind: 'Member joined',
+          member: labelForAddress(String(val), members),
+          note: `Joined group · ${time}`,
+          hash: ev.txHash,
+        });
+      } else if (name === 'group_new') {
+        parsed.push({
+          kind: 'Group created',
+          member: labelForAddress(String(val), members),
+          note: `Group #${groupId} created · ${time}`,
+          hash: ev.txHash,
+        });
+      } else if (name === 'late') {
+        parsed.push({
+          kind: 'Late payment',
+          member: labelForAddress(String(val), members),
+          note: `Paid during grace period · ${time}`,
+          hash: ev.txHash,
+        });
+      } else if (name === 'default') {
+        parsed.push({
+          kind: 'Default',
+          member: labelForAddress(String(val), members),
+          note: `Missed cycle deadline · ${time}`,
+          hash: ev.txHash,
+        });
+      } else if (name === 'cancelled') {
+        parsed.push({
+          kind: 'Group cancelled',
+          member: 'Group',
+          note: `Deposits & cycle funds returned · ${time}`,
+          hash: ev.txHash,
+        });
+      }
+    }
+
+    if (parsed.length > 0) {
+      return { entries: parsed, source: 'live-rpc' };
+    }
+  } catch {
+    // Fall back to archived Cycle 1 records for Group #0 if RPC retention window has no events.
+  }
+
+  return {
+    entries: groupId === 0 ? testnetHistory : [],
+    source: 'archived-cycle-1',
+  };
+}
