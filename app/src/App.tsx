@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, CircleCheck, CircleHelp, Clock3, Copy, Database, ExternalLink, Globe2, LayoutDashboard, Link2, Plus, Radio, ShieldAlert, ShieldCheck, UserRoundX, Users, Wallet, X } from 'lucide-react';
+import { Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, Check, CircleCheck, CircleHelp, Clock3, Copy, ExternalLink, Eye, EyeOff, LayoutDashboard, Link2, Plus, Radio, ShieldAlert, ShieldCheck, UserRoundX, Users, Wallet, X } from 'lucide-react';
 import { connectFreighter } from './lib/wallet';
 import { contributeOnChain, readTestnetGroup, readTestnetReputation, type ChainGroup, type ChainReputation, type TxPhase } from './lib/contract';
 import { explorer } from './lib/stellar';
@@ -52,6 +52,10 @@ function App() {
   const [contribPhase, setContribPhase] = useState<TxPhase | null>(null);
   const [contribError, setContribError] = useState('');
   const [contribHash, setContribHash] = useState('');
+  const [mobileTab, setMobileTab] = useState<'members' | 'rotation'>('members');
+  const [showChainDetails, setShowChainDetails] = useState(false);
+  const [hideMobileBalance, setHideMobileBalance] = useState(false);
+  const [showMobileGuide, setShowMobileGuide] = useState(true);
 
   const loadGroup = useCallback((groupId: number) => {
     setGroupError('');
@@ -182,18 +186,28 @@ function App() {
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <a className="brand" href="#overview" onClick={(event) => { event.preventDefault(); setPage('overview'); }}><img className="brand-logo" src="/paywise-logo.svg" alt="PayWise" /></a>
+      <div className="brand-row">
+        <a className="brand" href="#overview" onClick={(event) => { event.preventDefault(); setPage('overview'); }}><img className="brand-logo" src="/paywise-logo.svg" alt="PayWise" /></a>
+        <span className="rpc-badge">RPC</span>
+      </div>
       <div className="workspace-card"><span className="workspace-avatar">P</span><span><b>PayWise workspace</b><small>Stellar Testnet</small></span><span className="workspace-status" /></div>
       <p className="nav-label">WORKSPACE</p>
       <nav className="side-nav" aria-label="Main navigation">{nav.map(([id, label, Icon]) => <button key={id} className={`nav-item ${page === id ? 'selected' : ''}`} onClick={() => setPage(id)}><Icon size={18} /><span>{label}</span>{id === 'groups' && group && <small className="nav-count">{group.active ? 1 : 0}</small>}</button>)}</nav>
       <div className="sidebar-bottom">
-        <div className="guide-card"><CircleHelp size={19} /><b>New to Ajo?</b><p>Members contribute together, then take turns receiving the pool.</p><button onClick={() => notify('Ajo and Esusu are rotating savings circles. PayWise records group activity on Stellar.')}>How it works <ArrowRight size={14} /></button></div>
-        <div className="profile-row"><span className="profile-avatar">{wallet ? wallet.slice(0, 2) : '·'}</span><span><b>{wallet ? 'Connected wallet' : 'Wallet not connected'}</b><small>{wallet ? short(wallet, 5) : 'Connect to see your member data'}</small></span></div>
+        <div className="guide-card"><div className="guide-card-head"><b>New to Ajo?</b><CircleHelp size={15} /></div><p>Members contribute together, then take turns receiving the pool.</p><button onClick={() => notify('Ajo and Esusu are rotating savings circles. PayWise records group activity on Stellar.')}>How it works <ArrowRight size={13} /></button></div>
+        <div className="profile-row"><span className={`profile-dot ${wallet ? 'online' : ''}`} /><span><b>{wallet ? 'Connected wallet' : 'Wallet not connected'}</b><small>{wallet ? short(wallet, 5) : 'Freighter · Testnet'}</small></span></div>
       </div>
     </aside>
 
     <main className="main-area">
-      <header className="topbar"><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><b>{pageTitle[page]}</b></div><div className="topbar-actions"><span className="network-pill" aria-label="Stellar Testnet"><Globe2 size={16} /><span>Stellar Testnet</span></span>{wallet ? <button className="wallet-button wallet-connected" onClick={() => notify(`${wallet} · ${isTestnet ? 'Stellar Testnet' : 'Check wallet network'}`)}><i />{short(wallet, 5)}</button> : <button className="wallet-button" onClick={connect}><Wallet size={17} />Connect wallet</button>}</div></header>
+      <header className="topbar">
+        <div className="mobile-brand">
+          <img className="brand-logo" src="/paywise-logo.svg" alt="PayWise" />
+          <span className="network-dot" aria-label="Stellar Testnet" />
+        </div>
+        <div className="breadcrumb"><span>Workspace</span><span>/</span><b>{pageTitle[page]}</b></div>
+        <div className="topbar-actions"><span className="network-pill" aria-label="Stellar Testnet"><span className="network-dot" /><span>Stellar Testnet</span></span>{wallet ? <button className="wallet-button wallet-connected" onClick={() => notify(`${wallet} · ${isTestnet ? 'Stellar Testnet' : 'Check wallet network'}`)}><i />{short(wallet, 5)}</button> : <button className="wallet-button" onClick={connect}><Wallet size={16} /><span>Connect</span><span className="desktop-only-label"> wallet</span></button>}</div>
+      </header>
       <div className="content-wrap">
         <div className="page-heading"><div><p className="eyebrow">AJO, WITH EVERY MOVE ACCOUNTED FOR</p><h1>{page === 'overview' ? 'Your savings circle' : page === 'groups' ? 'Your groups' : page === 'ledger' ? 'Activity record' : 'Your reputation'}</h1><p className="page-intro">{page === 'overview' ? 'See the live status of your group on Stellar Testnet.' : page === 'groups' ? 'Groups read directly from the PayWise contract.' : page === 'ledger' ? 'Confirmed transactions from the completed testnet cycle.' : 'Reputation data comes from the contract for your connected member wallet.'}</p></div><div className="heading-actions"><button className="button button-light" onClick={() => setModal('create')}><Plus size={17} />Create group</button><button className="button button-primary" onClick={() => { setInvitePrefill(null); setModal('join'); }}><Link2 size={17} />Join with code</button></div></div>
 
@@ -201,22 +215,98 @@ function App() {
           {groupError && <section className="notice-card error-card"><b>Could not load testnet group #{activeGroupId}</b><p>{groupError}</p><button className="button button-light" onClick={() => void loadGroup(activeGroupId)}>Try again</button></section>}
           {!group && !groupError && <section className="loading-card"><span className="spinner" />Reading group #{activeGroupId} from Stellar Testnet…</section>}
           {group && <>
+            <div className="mobile-hero">
+              <div className="mobile-balance-label">
+                <span>Pool balance · Cycle {group.currentCycle + 1}</span>
+                <button type="button" className="mobile-eye-btn" onClick={() => setHideMobileBalance((v) => !v)} aria-label="Toggle balance visibility">
+                  {hideMobileBalance ? <EyeOff size={14} /> : <Eye size={14} />}
+                </button>
+              </div>
+              <div className="mobile-balance-row">
+                <strong>{hideMobileBalance ? '••••••' : xlm(group.pool)}</strong>
+                <button type="button" className="mobile-group-pill" onClick={() => void copyGroupInvite(group.id)}>
+                  PW-{group.id} <Copy size={11} />
+                </button>
+              </div>
+              <div className="mobile-pill-actions">
+                <button type="button" className="mobile-pill-white" onClick={() => setModal('create')}><Plus size={16} /> Create group</button>
+                <button type="button" className="mobile-pill-dark" onClick={() => { setInvitePrefill(null); setModal('join'); }}><Link2 size={16} /> Join code</button>
+              </div>
+
+              <div className="mobile-summary-card">
+                <div className="mobile-summary-row">
+                  <span className="mobile-icon-ring mobile-icon-ring-pine"><Radio size={15} /></span>
+                  <div className="mobile-summary-main">
+                    <b>{group.name || `Group #${group.id}`}</b>
+                    <small>Group #{group.id} · {joined.length} / {group.members.length} members</small>
+                  </div>
+                  <div className="mobile-summary-right">
+                    <b>{xlm(group.contribution)}</b>
+                    <small>Per cycle</small>
+                  </div>
+                </div>
+                <div className="mobile-summary-row">
+                  <span className="mobile-icon-ring"><ArrowUpRight size={15} /></span>
+                  <div className="mobile-summary-main">
+                    <b>Next payout</b>
+                    <small>{nextRecipient ? short(nextRecipient, 6) : 'Cycle complete'}</small>
+                  </div>
+                  <span className={`mobile-status-chip ${isPastGrace ? 'chip-warn' : isPastDue ? 'chip-warn' : 'chip-ok'}`}>
+                    {isPastGrace ? 'Grace ended' : isPastDue ? 'Grace period' : group.active ? 'Active' : 'Completed'}
+                  </span>
+                </div>
+                {group.active && (
+                  !wallet ? (
+                    <button type="button" className="mobile-mint-cta" onClick={connect}><Wallet size={16} /> Connect Freighter to pay</button>
+                  ) : group.members.includes(wallet) && !joined.includes(wallet) ? (
+                    <button type="button" className="mobile-mint-cta" onClick={() => { setInvitePrefill(`PW-${group.id}`); setModal('join'); }}><Link2 size={16} /> Join &amp; lock {xlm(group.contribution)}</button>
+                  ) : group.members.includes(wallet) && group.cycleStartedAt > 0 && !paid.includes(wallet) ? (
+                    <button type="button" className="mobile-mint-cta" onClick={() => { setContribConfirm(true); setContribError(''); setContribHash(''); }}><Plus size={16} /> Contribute {xlm(group.contribution)}</button>
+                  ) : (
+                    <div className="mobile-mint-status">{paid.includes(wallet) ? `Paid for Cycle ${group.currentCycle + 1}` : 'Waiting for all members to join'}</div>
+                  )
+                )}
+              </div>
+
+              {showMobileGuide && (
+                <div className="mobile-promo-card">
+                  <button type="button" className="mobile-promo-close" onClick={() => setShowMobileGuide(false)} aria-label="Dismiss"><X size={15} /></button>
+                  <b>New to Ajo circles?</b>
+                  <p>Members contribute together each cycle, then take turns receiving the full XLM pool on-chain.</p>
+                  <button type="button" className="mobile-promo-cta" onClick={() => notify('Ajo and Esusu are rotating savings circles. PayWise records group activity on Stellar.')}>
+                    How it works
+                  </button>
+                </div>
+              )}
+            </div>
             <section className="live-card">
-              <div className="live-card-top"><div><p className="eyebrow live-eyebrow"><Radio size={14} aria-hidden="true" /> LIVE CONTRACT DATA</p><h2>{group.name || `Group #${group.id}`}</h2><p className="live-subtitle">Group #{group.id} <span>·</span> {group.active ? 'Active' : 'Completed'} <span>·</span> Soroban RPC</p></div><span className="chain-badge"><ShieldCheck size={14} aria-hidden="true" /> ON-CHAIN</span></div>
+              <div className="live-card-top">
+                <div>
+                  <div className="live-card-badges">
+                    <p className="eyebrow live-eyebrow">LIVE CONTRACT DATA</p>
+                    <span className="chain-badge"><ShieldCheck size={12} aria-hidden="true" /> ON-CHAIN</span>
+                  </div>
+                  <h2>{group.name || `Group #${group.id}`}</h2>
+                  <p className="live-subtitle">Group #{group.id} · {group.active ? 'Active' : 'Completed'} · Soroban RPC</p>
+                </div>
+                <div className="live-top-actions">
+                  <button type="button" className="invite-chip" onClick={() => void copyGroupInvite(group.id)}><Copy size={13} /> Invite: PW-{group.id}</button>
+                  {groupExplorer && <a className="contract-link-btn" href={groupExplorer} target="_blank" rel="noreferrer">View contract <ExternalLink size={13} /></a>}
+                </div>
+              </div>
               <div className="metrics-grid">
                 <div className="metric metric-pool"><span>Current pool</span><b>{xlm(group.pool)}</b><small>Cycle {group.currentCycle + 1}</small></div>
                 <div className="metric"><span>Contribution</span><b>{xlm(group.contribution)}</b><small>Per member / cycle</small></div>
-                <div className="metric"><span>Members joined</span><b>{joined.length}<small className="metric-total"> / {group.members.length}</small></b><small>Group capacity</small></div>
+                <div className="metric"><span>Members joined</span><b>{joined.length}<span className="metric-total"> / {group.members.length}</span></b><small>Group capacity</small></div>
                 <div className="metric metric-next"><span>Next payout</span><b>{nextRecipient ? short(nextRecipient, 6) : 'Cycle complete'}</b><small>{group.active ? `Cycle ${group.currentCycle + 1}` : 'Group inactive'}</small></div>
               </div>
-              <div className="live-card-foot"><span><Database size={14} aria-hidden="true" /> Values read from the contract</span><div style={{ display: 'flex', alignItems: 'center', gap: 12 }}><button type="button" className="invite-chip" onClick={() => void copyGroupInvite(group.id)}><Copy size={13} /> Invite: PW-{group.id}</button>{groupExplorer && <a href={groupExplorer} target="_blank" rel="noreferrer">View contract <ExternalLink size={14} /></a>}</div></div>
               {group.active && group.cycleStartedAt > 0 && (
                 <div className={`grace-banner ${isPastGrace ? 'grace-banner-overdue' : isPastDue ? 'grace-banner-warn' : ''}`}>
                   <Clock3 size={15} />
                   {isPastGrace ? (
-                    <span>Grace period ended · unpaid members are overdue and eligible for deposit settlement.</span>
+                    <span>Grace period ended — unpaid members are overdue and eligible for deposit settlement.</span>
                   ) : isPastDue ? (
-                    <span>In grace period ({formatDuration(graceEndAt - nowSec)} left) · late payments cost −5 reputation.</span>
+                    <span>In grace period ({formatDuration(graceEndAt - nowSec)} left) — late payments cost −5 reputation.</span>
                   ) : (
                     <span>
                       Cycle {group.currentCycle + 1} due in {formatDuration(cycleDueAt - nowSec)}
@@ -287,25 +377,49 @@ function App() {
                   </span>
                 </div>
               )}
+              <div className="mobile-details-wrap">
+                <button type="button" className="mobile-details-toggle" onClick={() => setShowChainDetails((prev) => !prev)} aria-expanded={showChainDetails}>
+                  <span>Contract &amp; network details</span>
+                  <span className={`chevron-turn ${showChainDetails ? 'open' : ''}`}>▾</span>
+                </button>
+                {showChainDetails && (
+                  <div className="mobile-details-body">
+                    <span>Network: <strong>Stellar Testnet</strong> (Soroban RPC)</span>
+                    {groupExplorer && <a href={groupExplorer} target="_blank" rel="noreferrer">View contract on Stellar Expert <ExternalLink size={12} /></a>}
+                  </div>
+                )}
+              </div>
             </section>
 
+            <div className="mobile-section-bar">
+              <h2>Circle status</h2>
+              <div className="mobile-segment" role="tablist" aria-label="Group view">
+                <button type="button" role="tab" aria-selected={mobileTab === 'members'} className={mobileTab === 'members' ? 'active' : ''} onClick={() => setMobileTab('members')}>
+                  Members
+                </button>
+                <button type="button" role="tab" aria-selected={mobileTab === 'rotation'} className={mobileTab === 'rotation' ? 'active' : ''} onClick={() => setMobileTab('rotation')}>
+                  Order
+                </button>
+              </div>
+            </div>
+
             <div className="overview-grid">
-              <section className="surface members-card"><div className="section-heading"><div><p className="eyebrow">GROUP MEMBERS</p><h2>Contribution status</h2></div><span className="count-chip">{paid.length} / {joined.length} paid this cycle</span></div>
+              <section className={`surface members-card ${mobileTab === 'members' ? 'mobile-tab-active' : 'mobile-tab-hidden'}`}><div className="section-heading"><div><p className="eyebrow">GROUP MEMBERS</p><h2>Contribution status</h2></div><span className="count-chip">{paid.length} / {joined.length} paid this cycle</span></div>
                 {group.members.length ? <div className="member-list">{group.members.map((address, index) => {
                   const isJoined = joined.includes(address);
                   const isPaid = paid.includes(address);
                   const isLate = isPastDue && isJoined && !isPaid;
                   const rep = memberReps[address];
-                  return <div className="member-row" key={address}><span className={`member-number ${isPaid ? 'member-paid' : ''}`}>{isPaid ? <Check size={15} /> : index + 1}</span><span className="member-details"><b>{wallet === address ? 'You' : `Member ${index + 1}`}{wallet === address && <em>YOU</em>}{rep && <span className="member-rep-pill">Rep {rep.score}{rep.late > 0 ? ` · ${rep.late} late` : ''}{rep.defaults > 0 ? ` · ${rep.defaults} default` : ''}</span>}</b><small>{short(address, 8)}</small></span><span className={`member-status ${isPaid ? 'status-paid' : isLate ? 'status-late' : isJoined ? 'status-waiting' : 'status-unjoined'}`}>{isPaid ? <CircleCheck size={15} /> : isLate ? <ShieldAlert size={15} /> : isJoined ? <Clock3 size={15} /> : <UserRoundX size={15} />}{isPaid ? 'Paid' : isPastGrace && isJoined ? 'Overdue' : isLate ? 'Late (grace)' : isJoined ? 'Awaiting payment' : 'Not joined'}</span></div>;
+                  return <div className="member-row" key={address}><span className={`member-number ${isPaid ? 'member-paid' : ''}`}>{isPaid ? <Check size={15} /> : String(index + 1).padStart(2, '0')}</span><span className="member-details"><b>{wallet === address ? 'You' : `Member ${index + 1}`}{wallet === address && <em>YOU</em>}{rep && <span className="member-rep-pill">Rep {rep.score}{rep.late > 0 ? ` · ${rep.late} late` : ''}{rep.defaults > 0 ? ` · ${rep.defaults} default` : ''}</span>}</b><small>{short(address, 8)}</small></span><span className={`member-status ${isPaid ? 'status-paid' : isLate ? 'status-late' : isJoined ? 'status-waiting' : 'status-unjoined'}`}>{isPaid ? <CircleCheck size={14} /> : isLate ? <Clock3 size={14} /> : isJoined ? <Clock3 size={14} /> : <UserRoundX size={14} />}{isPaid ? 'Paid' : isPastGrace && isJoined ? 'Overdue' : isLate ? 'Late (grace)' : isJoined ? 'Awaiting payment' : 'Not joined'}</span></div>;
                 })}</div> : <div className="empty-state">No members have been added to this group yet.</div>}
                 <div className="member-card-foot"><span>Next in payout order</span><b>{nextRecipient ? `Member ${(group.payoutOrder.indexOf(nextRecipient) + 1) || group.currentCycle + 1} · ${short(nextRecipient, 6)}` : 'No recipient scheduled'}</b></div>
               </section>
-              <section className="surface cycle-card"><div className="section-heading"><div><p className="eyebrow">ROTATION</p><h2>How the cycle works</h2></div><span className="cycle-index">{String(group.currentCycle + 1).padStart(2, '0')}<small> / {String(group.payoutOrder.length).padStart(2, '0')}</small></span></div>
-                <div className="rotation-list">{group.payoutOrder.map((address, index) => <div className={`rotation-item ${index < group.currentCycle ? 'rotation-done' : index === group.currentCycle ? 'rotation-current' : ''}`} key={`${address}-${index}`}><span>{index < group.currentCycle ? <Check size={13} /> : index + 1}</span><div><b>{wallet === address ? 'You' : `Member ${group.members.indexOf(address) + 1}`}</b><small>{short(address, 6)}</small></div>{index === group.currentCycle && <em>NEXT</em>}</div>)}</div>
-                <p className="cycle-explainer">The payout order is set for this group. Member names are not stored on-chain.</p>
+              <section className={`surface cycle-card ${mobileTab === 'rotation' ? 'mobile-tab-active' : 'mobile-tab-hidden'}`}><div className="section-heading"><div><p className="eyebrow">ROTATION</p><h2>How the cycle works</h2></div><span className="cycle-index">{String(group.currentCycle + 1).padStart(2, '0')}<small> / {String(group.payoutOrder.length).padStart(2, '0')}</small></span></div>
+                <div className="rotation-list">{group.payoutOrder.map((address, index) => <div className={`rotation-item ${index < group.currentCycle ? 'rotation-done' : index === group.currentCycle ? 'rotation-current' : ''}`} key={`${address}-${index}`}><span>{index < group.currentCycle ? <CircleCheck size={15} /> : String(index + 1).padStart(2, '0')}</span><div><b>{wallet === address ? 'You' : `Member ${group.members.indexOf(address) + 1}`}</b><small>{short(address, 6)}</small></div>{index < group.currentCycle ? <span className="rotation-state">Paid out</span> : index === group.currentCycle ? <em>NEXT</em> : <span className="rotation-state">Queued</span>}</div>)}</div>
+                <p className="cycle-explainer">The payout order is immutable on-chain. Member aliases are not stored in the contract.</p>
               </section>
             </div>
-            <section className="surface recent-card"><div className="section-heading"><div><p className="eyebrow">{historySource === 'live-rpc' ? 'LIVE TESTNET EVENTS' : 'VERIFIED TESTNET HISTORY'}</p><h2>{historySource === 'live-rpc' ? `Group #${group.id} activity` : 'First completed cycle'}</h2></div><button className="inline-link" onClick={() => setPage('ledger')}>Full activity <ArrowRight size={15} /></button></div><p className="section-description">{historySource === 'live-rpc' ? 'Loaded directly from Soroban RPC contract events.' : 'Confirmed transactions from Cycle 1. Current cycle status above is read live from the contract.'}</p><div className="recent-events">{historyEntries.length ? historyEntries.slice(0, 3).map((event, index) => <div className="recent-event" key={`${event.kind}-${event.hash}-${index}`}><span className={`event-mark ${event.kind === 'Payout' ? 'event-payout' : ''}`}>{event.kind === 'Payout' ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />}</span><span className="event-copy"><b>{event.kind} · {event.member}</b><small>{event.note}</small></span><b className="event-amount">{event.amount ?? ''}</b><a className="event-open" href={explorer(event.hash)} target="_blank" rel="noreferrer" aria-label="Open transaction in Stellar Expert"><ExternalLink size={15} /></a></div>) : <div className="empty-state">No recent contract events found for Group #{group.id}.</div>}</div></section>
+            <section className="surface recent-card"><div className="section-heading"><div><p className="eyebrow">{historySource === 'live-rpc' ? 'LIVE TESTNET EVENTS' : 'VERIFIED TESTNET HISTORY'}</p><h2>{historySource === 'live-rpc' ? `Group #${group.id} activity` : 'First completed cycle'}</h2></div><button className="inline-link" onClick={() => setPage('ledger')}>Full activity <ArrowRight size={15} /></button></div><div className="recent-events">{historyEntries.length ? historyEntries.slice(0, 3).map((event, index) => <div className="recent-event" key={`${event.kind}-${event.hash}-${index}`}><span className="event-hash-pill">{short(event.hash, 6)}</span><span className="event-copy"><b>{event.kind} · {event.member}</b><small>{event.note}</small></span><b className="event-amount">{event.amount ?? ''}</b><a className="event-open" href={explorer(event.hash)} target="_blank" rel="noreferrer" aria-label="Open transaction in Stellar Expert"><ExternalLink size={15} /></a></div>) : <div className="empty-state">No recent contract events found for Group #{group.id}.</div>}</div></section>
           </>}
         </>}
 
