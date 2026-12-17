@@ -1,6 +1,13 @@
 #![no_std]
 
-use soroban_sdk::{contract, contractimpl, contracttype, token, Address, Env, String, Vec};
+use soroban_sdk::{contract, contractimpl, contracttype, symbol_short, token, Address, Env, String, Vec};
+
+const MAX_MEMBERS: u32 = 12;
+const MAX_NAME_BYTES: u32 = 64;
+const MAX_CYCLE_SECONDS: u64 = 31 * 86_400;
+const MAX_GRACE_SECONDS: u64 = 7 * 86_400;
+const LATE_PENALTY: i32 = 5;
+const DEFAULT_PENALTY: i32 = 25;
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -10,124 +17,21 @@ pub struct Group {
     pub organiser: Address,
     pub asset: Address,
     pub contribution: i128,
-    pub cycle_days: u32,
+    pub cycle_seconds: u64,
+    pub grace_seconds: u64,
     pub members: Vec<Address>,
     pub joined: Vec<Address>,
     pub payout_order: Vec<Address>,
     pub current_cycle: u32,
+    /// 0 until every member has joined.
     pub cycle_started_at: u64,
     pub paid_this_cycle: Vec<Address>,
+    /// Contributions held for the current cycle. Deposits are counted separately.
     pub pool: i128,
+    /// Members whose deposit (one contribution) is still held.
+    pub deposits: Vec<Address>,
     pub active: bool,
-}
-
-#[cfg(test)]
-mod test {
-    use super::*;
-    use soroban_sdk::{testutils::{Address as _, Ledger as _}, token::StellarAssetClient};
-
-    struct Setup {
-        env: Env,
-        contract: Address,
-        asset: Address,
-        members: Vec<Address>,
-    }
-
-    fn setup(member_count: u32) -> Setup {
-        let env = Env::default();
-        env.mock_all_auths();
-        let admin = Address::generate(&env);
-        let asset = env.register_stellar_asset_contract_v2(admin.clone()).address();
-        let mut members = Vec::new(&env);
-        for _ in 0..member_count { members.push_back(Address::generate(&env)); }
-        let contract = env.register(PayWise, ());
-        Setup { env, contract, asset, members }
-    }
-
-    impl Setup { fn client(&self) -> PayWiseClient<'_> { PayWiseClient::new(&self.env, &self.contract) } }
-
-    fn create(s: &Setup, payout_order: Vec<Address>) -> u64 {
-        s.client().create_group(
-            &s.members.get(0).unwrap(), &String::from_str(&s.env, "Test Ajo"), &s.asset,
-            &10, &7, &s.members, &payout_order,
-        )
-    }
-
-    fn order(s: &Setup) -> Vec<Address> { s.members.clone() }
-
-    fn fund_members(s: &Setup) {
-        let token = StellarAssetClient::new(&s.env, &s.asset);
-        for i in 0..s.members.len() {
-            token.mint(&s.members.get(i).unwrap(), &100);
-        }
-    }
-
-    #[test]
-    #[should_panic]
-    fn rejects_invalid_payout_order() {
-        let s = setup(2);
-        let mut bad = order(&s);
-        bad.set(1, Address::generate(&s.env));
-        create(&s, bad);
-    }
-
-    #[test]
-    fn full_cycle_pays_scheduled_member_and_advances() {
-        let s = setup(4);
-        fund_members(&s);
-        let id = create(&s, order(&s));
-        for i in 0..s.members.len() { s.client().join_group(&s.members.get(i).unwrap(), &id); }
-        for i in 0..s.members.len() { s.client().contribute(&s.members.get(i).unwrap(), &id); }
-        let token = token::Client::new(&s.env, &s.asset);
-        assert_eq!(token.balance(&s.members.get(0).unwrap()), 130);
-        let group = s.client().get_group(&id);
-        assert_eq!(group.current_cycle, 1);
-        assert_eq!(group.pool, 0);
-        assert_eq!(group.paid_this_cycle.len(), 0);
-    }
-
-    #[test]
-    #[should_panic]
-    fn rejects_double_contribution() {
-        let s = setup(2);
-        fund_members(&s);
-        let id = create(&s, order(&s));
-        let member = s.members.get(0).unwrap();
-        s.client().contribute(&member, &id);
-        s.client().contribute(&member, &id);
-    }
-
-    #[test]
-    #[should_panic]
-    fn rejects_payout_before_full_funding() {
-        let s = setup(2);
-        let id = create(&s, order(&s));
-        s.client().payout_next(&id);
-    }
-
-    #[test]
-    fn late_member_is_flagged_once_after_deadline() {
-        let s = setup(2);
-        let id = create(&s, order(&s));
-        s.env.ledger().set_timestamp(9 * 86_400);
-        s.client().mark_late(&id);
-        s.client().mark_late(&id);
-        let rep = s.client().get_reputation(&s.members.get(1).unwrap());
-        assert_eq!(rep.score, 95);
-        assert_eq!(rep.late, 1);
-    }
-
-    #[test]
-    fn final_cycle_completes_group() {
-        let s = setup(2);
-        fund_members(&s);
-        let id = create(&s, order(&s));
-        for i in 0..s.members.len() { s.client().join_group(&s.members.get(i).unwrap(), &id); }
-        for _ in 0..2 {
-            for i in 0..s.members.len() { s.client().contribute(&s.members.get(i).unwrap(), &id); }
-        }
-        assert!(!s.client().get_group(&id).active);
-    }
+    pub cancelled: bool,
 }
 
 #[contracttype]
@@ -136,7 +40,7 @@ pub struct Reputation { pub score: i32, pub on_time: u32, pub late: u32, pub def
 
 #[contracttype]
 #[derive(Clone)]
-enum Key { NextId, Group(u64), Reputation(Address), Late(u64, u32, Address) }
+enum Key { NextId, Group(u64), Reputation(Address), Owed(u64, Address) }
 
 #[contract]
 pub struct PayWise;
@@ -145,42 +49,56 @@ pub struct PayWise;
 impl PayWise {
     pub fn create_group(
         env: Env, organiser: Address, name: String, asset: Address, contribution: i128,
-        cycle_days: u32, members: Vec<Address>, payout_order: Vec<Address>,
+        cycle_seconds: u64, grace_seconds: u64, members: Vec<Address>, payout_order: Vec<Address>,
     ) -> u64 {
         organiser.require_auth();
-        assert!(contribution > 0 && cycle_days > 0, "invalid terms");
-        assert!(members.len() >= 2 && members.len() == payout_order.len(), "invalid members");
+        assert!(contribution > 0, "invalid contribution");
+        assert!(cycle_seconds > 0 && cycle_seconds <= MAX_CYCLE_SECONDS, "invalid cycle length");
+        assert!(grace_seconds <= MAX_GRACE_SECONDS, "invalid grace period");
+        assert!(name.len() <= MAX_NAME_BYTES, "name too long");
+        assert!(members.len() >= 2 && members.len() <= MAX_MEMBERS, "need 2 to 12 members");
+        assert!(members.len() == payout_order.len(), "payout order must match members");
         assert!(members.contains(&organiser), "organiser must be a member");
         for i in 0..members.len() {
             let member = members.get(i).unwrap();
             assert!(!members.slice(0..i).contains(&member), "duplicate member");
             assert!(payout_order.contains(&member), "payout order must match members");
         }
-        for i in 0..payout_order.len() {
-            assert!(members.contains(&payout_order.get(i).unwrap()), "invalid payout order");
-            assert!(!payout_order.slice(0..i).contains(&payout_order.get(i).unwrap()), "duplicate payout member");
-        }
         let id = env.storage().instance().get::<_, u64>(&Key::NextId).unwrap_or(0);
         env.storage().instance().set(&Key::NextId, &(id + 1));
-        let group = Group { id, name, organiser: organiser.clone(), asset, contribution, cycle_days,
-        members, joined: Vec::new(&env), payout_order, current_cycle: 0, cycle_started_at: env.ledger().timestamp(),
-            paid_this_cycle: Vec::new(&env), pool: 0, active: true };
-        env.storage().persistent().set(&Key::Group(id), &group);
-        env.events().publish((soroban_sdk::symbol_short!("group_new"), id), organiser);
+        let group = Group {
+            id, name, organiser: organiser.clone(), asset, contribution, cycle_seconds, grace_seconds,
+            members, joined: Vec::new(&env), payout_order, current_cycle: 0, cycle_started_at: 0,
+            paid_this_cycle: Vec::new(&env), pool: 0, deposits: Vec::new(&env), active: true, cancelled: false,
+        };
+        Self::save(&env, &group);
+        env.events().publish((symbol_short!("group_new"), id), organiser);
         id
     }
 
-    // Groups are instantiated with their full member roster; this validates a listed member's
-    // explicit opt-in before their first contribution, without changing the immutable payout order.
+    /// Opt in and lock a deposit of one contribution. The first cycle starts when the last member joins.
     pub fn join_group(env: Env, member: Address, group_id: u64) {
         member.require_auth();
         let mut group = Self::load(&env, group_id);
-        assert!(group.active && group.current_cycle == 0 && group.paid_this_cycle.is_empty(), "group already started");
+        assert!(group.active, "group inactive");
         assert!(group.members.contains(&member), "not eligible to join");
         assert!(!group.joined.contains(&member), "already joined");
+        token::Client::new(&env, &group.asset).transfer(&member, &env.current_contract_address(), &group.contribution);
         group.joined.push_back(member.clone());
-        env.storage().persistent().set(&Key::Group(group_id), &group);
-        env.events().publish((soroban_sdk::symbol_short!("joined"), group_id), member);
+        group.deposits.push_back(member.clone());
+        if group.joined.len() == group.members.len() { group.cycle_started_at = env.ledger().timestamp(); }
+        Self::save(&env, &group);
+        env.events().publish((symbol_short!("joined"), group_id), member);
+    }
+
+    /// Call off a group that has not started, returning every deposit.
+    pub fn cancel_unstarted(env: Env, caller: Address, group_id: u64) {
+        caller.require_auth();
+        let mut group = Self::load(&env, group_id);
+        assert!(group.active && group.cycle_started_at == 0, "group already started or closed");
+        assert!(caller == group.organiser || group.joined.contains(&caller), "not allowed");
+        Self::cancel(&env, &mut group);
+        Self::save(&env, &group);
     }
 
     pub fn contribute(env: Env, member: Address, group_id: u64) {
@@ -188,70 +106,156 @@ impl PayWise {
         let mut group = Self::load(&env, group_id);
         assert!(group.active, "group inactive");
         assert!(group.members.contains(&member), "not a member");
-        assert!(group.joined.contains(&member), "member has not joined");
+        assert!(group.cycle_started_at > 0, "waiting for all members to join");
         assert!(!group.paid_this_cycle.contains(&member), "already contributed");
-        let client = token::Client::new(&env, &group.asset);
-        client.transfer(&member, &env.current_contract_address(), &group.contribution);
+        token::Client::new(&env, &group.asset).transfer(&member, &env.current_contract_address(), &group.contribution);
         group.paid_this_cycle.push_back(member.clone());
         group.pool += group.contribution;
-        env.events().publish((soroban_sdk::symbol_short!("contrib"), group_id), (member, group.contribution));
+
+        let mut rep = Self::reputation_for(&env, &member);
+        if env.ledger().timestamp() > group.cycle_started_at + group.cycle_seconds {
+            rep.late += 1;
+            rep.score = (rep.score - LATE_PENALTY).max(0);
+            env.events().publish((symbol_short!("late"), group_id), member.clone());
+        } else {
+            rep.on_time += 1;
+            rep.score = (rep.score + 1).min(100);
+        }
+        Self::save_reputation(&env, &member, &rep);
+
+        env.events().publish((symbol_short!("contrib"), group_id), (member, group.contribution));
         if group.paid_this_cycle.len() == group.members.len() { Self::pay(&env, &mut group); }
-        env.storage().persistent().set(&Key::Group(group_id), &group);
+        Self::save(&env, &group);
     }
 
-    pub fn payout_next(env: Env, group_id: u64) {
+    /// Anyone may call this once the grace period ends. Deposits cover unpaid members and the
+    /// pool is paid out. If any unpaid member has no deposit left, the group is cancelled and the
+    /// current contributions and remaining deposits are returned.
+    pub fn settle_overdue(env: Env, group_id: u64) {
         let mut group = Self::load(&env, group_id);
-        assert!(group.active && group.paid_this_cycle.len() == group.members.len(), "cycle not fully funded");
-        Self::pay(&env, &mut group);
-        env.storage().persistent().set(&Key::Group(group_id), &group);
-    }
-
-    pub fn mark_late(env: Env, group_id: u64) {
-        let group = Self::load(&env, group_id);
-        let deadline = group.cycle_started_at + u64::from(group.cycle_days) * 86_400 + 86_400;
-        assert!(env.ledger().timestamp() > deadline, "grace period has not ended");
-        for i in 0..group.members.len() {
-            let member = group.members.get(i).unwrap();
+        assert!(group.active && group.cycle_started_at > 0, "group not running");
+        assert!(
+            env.ledger().timestamp() > group.cycle_started_at + group.cycle_seconds + group.grace_seconds,
+            "grace period has not ended"
+        );
+        let mut unpaid = Vec::new(&env);
+        let mut covered = true;
+        for member in group.members.iter() {
             if !group.paid_this_cycle.contains(&member) {
-                let late_key = Key::Late(group_id, group.current_cycle, member.clone());
-                if env.storage().persistent().has(&late_key) { continue; }
-                env.storage().persistent().set(&late_key, &true);
-                let mut rep = Self::reputation_for(&env, &member);
-                rep.late += 1;
-                rep.score = (rep.score - 5).max(0);
-                env.storage().persistent().set(&Key::Reputation(member.clone()), &rep);
-                env.events().publish((soroban_sdk::symbol_short!("late"), group_id), member);
+                covered = covered && group.deposits.contains(&member);
+                unpaid.push_back(member);
             }
         }
-        env.storage().persistent().set(&Key::Group(group_id), &group);
+        for member in unpaid.iter() {
+            let mut rep = Self::reputation_for(&env, &member);
+            rep.defaults += 1;
+            rep.score = (rep.score - DEFAULT_PENALTY).max(0);
+            Self::save_reputation(&env, &member, &rep);
+            env.events().publish((symbol_short!("default"), group_id), member);
+        }
+        if covered {
+            for member in unpaid.iter() {
+                let index = group.deposits.first_index_of(&member).unwrap();
+                group.deposits.remove(index);
+                group.pool += group.contribution;
+            }
+            Self::pay(&env, &mut group);
+        } else {
+            Self::cancel(&env, &mut group);
+        }
+        Self::save(&env, &group);
+    }
+
+    /// Collect money that could not be delivered, for example after a missing trustline is restored.
+    pub fn claim(env: Env, member: Address, group_id: u64) {
+        member.require_auth();
+        let group = Self::load(&env, group_id);
+        let key = Key::Owed(group_id, member.clone());
+        let amount: i128 = env.storage().persistent().get(&key).expect("nothing to claim");
+        env.storage().persistent().remove(&key);
+        token::Client::new(&env, &group.asset).transfer(&env.current_contract_address(), &member, &amount);
     }
 
     pub fn get_group(env: Env, group_id: u64) -> Group { Self::load(&env, group_id) }
     pub fn get_members(env: Env, group_id: u64) -> Vec<Address> { Self::load(&env, group_id).members }
     pub fn get_joined(env: Env, group_id: u64) -> Vec<Address> { Self::load(&env, group_id).joined }
     pub fn get_reputation(env: Env, member: Address) -> Reputation { Self::reputation_for(&env, &member) }
-
-    fn load(env: &Env, id: u64) -> Group { env.storage().persistent().get(&Key::Group(id)).expect("unknown group") }
-    fn reputation_for(env: &Env, member: &Address) -> Reputation {
-        env.storage().persistent().get(&Key::Reputation(member.clone())).unwrap_or(Reputation { score: 100, on_time: 0, late: 0, defaults: 0 })
+    pub fn get_owed(env: Env, group_id: u64, member: Address) -> i128 {
+        env.storage().persistent().get(&Key::Owed(group_id, member)).unwrap_or(0)
     }
+}
+
+impl PayWise {
+    fn load(env: &Env, id: u64) -> Group {
+        env.storage().persistent().get(&Key::Group(id)).expect("unknown group")
+    }
+
+    fn save(env: &Env, group: &Group) {
+        let key = Key::Group(group.id);
+        env.storage().persistent().set(&key, group);
+        Self::keep(env, &key);
+        let max = env.storage().max_ttl();
+        env.storage().instance().extend_ttl(max / 2, max);
+    }
+
+    fn keep(env: &Env, key: &Key) {
+        let max = env.storage().max_ttl();
+        env.storage().persistent().extend_ttl(key, max / 2, max);
+    }
+
+    fn reputation_for(env: &Env, member: &Address) -> Reputation {
+        env.storage().persistent().get(&Key::Reputation(member.clone()))
+            .unwrap_or(Reputation { score: 100, on_time: 0, late: 0, defaults: 0 })
+    }
+
+    fn save_reputation(env: &Env, member: &Address, rep: &Reputation) {
+        let key = Key::Reputation(member.clone());
+        env.storage().persistent().set(&key, rep);
+        Self::keep(env, &key);
+    }
+
+    /// A recipient who cannot receive must not block everyone else.
+    fn send(env: &Env, group: &Group, to: &Address, amount: i128) {
+        let client = token::Client::new(env, &group.asset);
+        if client.try_transfer(&env.current_contract_address(), to, &amount).is_err() {
+            let key = Key::Owed(group.id, to.clone());
+            let owed: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+            env.storage().persistent().set(&key, &(owed + amount));
+            Self::keep(env, &key);
+            env.events().publish((symbol_short!("owed"), group.id), (to.clone(), amount));
+        }
+    }
+
+    fn return_deposits(env: &Env, group: &mut Group) {
+        for member in group.deposits.iter() { Self::send(env, group, &member, group.contribution); }
+        group.deposits = Vec::new(env);
+    }
+
+    fn cancel(env: &Env, group: &mut Group) {
+        for member in group.paid_this_cycle.iter() { Self::send(env, group, &member, group.contribution); }
+        Self::return_deposits(env, group);
+        group.paid_this_cycle = Vec::new(env);
+        group.pool = 0;
+        group.active = false;
+        group.cancelled = true;
+        env.events().publish((symbol_short!("cancelled"), group.id), ());
+    }
+
     fn pay(env: &Env, group: &mut Group) {
-        assert!(group.pool > 0, "empty pool");
         let recipient = group.payout_order.get(group.current_cycle).unwrap();
         let amount = group.pool;
-        token::Client::new(env, &group.asset).transfer(&env.current_contract_address(), &recipient, &amount);
-        for i in 0..group.members.len() {
-            let member = group.members.get(i).unwrap();
-            let mut rep = Self::reputation_for(env, &member);
-            rep.on_time += 1;
-            rep.score = (rep.score + 1).min(100);
-            env.storage().persistent().set(&Key::Reputation(member), &rep);
-        }
-        env.events().publish((soroban_sdk::symbol_short!("payout"), group.id), (recipient, amount));
+        Self::send(env, group, &recipient, amount);
+        env.events().publish((symbol_short!("payout"), group.id), (recipient, amount));
         group.pool = 0;
         group.paid_this_cycle = Vec::new(env);
         group.current_cycle += 1;
         group.cycle_started_at = env.ledger().timestamp();
-        if group.current_cycle >= group.payout_order.len() { group.active = false; }
+        if group.current_cycle >= group.payout_order.len() {
+            group.active = false;
+            Self::return_deposits(env, group);
+        }
     }
 }
+
+#[cfg(test)]
+mod test;

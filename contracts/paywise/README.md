@@ -11,4 +11,14 @@ stellar contract build --manifest-path contracts/paywise/Cargo.toml
 
 Deploy and invoke from Stellar CLI after installing/configuring the CLI. Never use a mainnet wallet or real funds with this hackathon prototype.
 
-`join_group` records a member's authenticated opt-in event; the roster and payout order are fixed when the organiser creates the group. The UI demo is local sample state and is not a contract deployment.
+## Rules
+
+- A group has 2 to 12 members, a fixed payout order, and cycle and grace lengths in seconds.
+- `join_group` locks a deposit of one contribution. The first cycle starts when the last member joins. Before that, `cancel_unstarted` returns all deposits.
+- Paying after the cycle deadline costs 5 reputation points.
+- After the grace period anyone can call `settle_overdue`. Deposits cover unpaid members (25 points each). If an unpaid member has no deposit left, the group is cancelled and current contributions and remaining deposits are returned.
+- If a transfer to a member fails, the amount is held for them to `claim`.
+
+Deposits limit losses but do not stop a member who collects early and then quits.
+
+The UI demo is local sample state and is not a contract deployment.

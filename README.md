@@ -4,6 +4,8 @@
 
 ## Current testnet deployment
 
+> This deployment runs the previous contract (no deposits). Redeploy and update the ID, hashes and demo details below.
+
 - Network: Stellar Testnet
 - Contract ID: [`CAAOO35RRZAATVLPFQE74TN24CSBQKD6Z4KCQCLTNQ5SCMJKDRWH4QPG`](https://stellar.expert/explorer/testnet/contract/CAAOO35RRZAATVLPFQE74TN24CSBQKD6Z4KCQCLTNQ5SCMJKDRWH4QPG)
 - Contract WASM hash: `0948bd31d3f5ee0acc23f9730c7460e005e093d49d3b6b98fec546afd8cb28ba`
@@ -84,4 +86,4 @@ cargo test --manifest-path contracts/paywise/Cargo.toml
 stellar contract build --manifest-path contracts/paywise/Cargo.toml
 ```
 
-The six contract tests cover payout-order validation, a fully funded cycle, duplicate contributions, early payout rejection, late flags/reputation, and completion of the final cycle.
+The ten contract tests cover joining, cancellation, full completion, deposit cover, refunds, penalties, blocked recipients, duplicate payments and invalid terms.

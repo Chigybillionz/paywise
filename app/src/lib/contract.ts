@@ -18,7 +18,7 @@ export type ChainGroup = {
   name: string;
   organiser: string;
   contribution: number;
-  cycleDays: number;
+  cycleSeconds: number;
   members: string[];
   joined: string[];
   paidThisCycle: string[];
@@ -60,7 +60,7 @@ export async function readTestnetGroup(groupId = 0): Promise<ChainGroup> {
   const number = (key:string) => Number(raw[key] ?? 0);
   const strings = (key:string) => Array.isArray(raw[key]) ? (raw[key] as unknown[]).map(String) : [];
   return {
-    id: number('id'), name: text('name'), organiser: text('organiser'), contribution: number('contribution'), cycleDays: number('cycle_days'),
+    id: number('id'), name: text('name'), organiser: text('organiser'), contribution: number('contribution'), cycleSeconds: number('cycle_seconds'),
     members: strings('members'), joined: strings('joined'), paidThisCycle: strings('paid_this_cycle'), payoutOrder: strings('payout_order'),
     currentCycle: number('current_cycle'), cycleStartedAt: number('cycle_started_at'), pool: number('pool'), active: Boolean(raw.active),
   };
