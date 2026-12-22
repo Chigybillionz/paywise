@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, Check, CircleCheck, CircleHelp, Clock3, Copy, ExternalLink, Eye, EyeOff, LayoutDashboard, Link2, Plus, Radio, ShieldAlert, ShieldCheck, UserRoundX, Users, Wallet, X } from 'lucide-react';
+import { Networks } from '@stellar/stellar-sdk';
+import { WatchWalletChanges } from '@stellar/freighter-api';
 import { connectFreighter } from './lib/wallet';
 import { contributeOnChain, readTestnetGroup, readTestnetReputation, type ChainGroup, type ChainReputation, type TxPhase } from './lib/contract';
 import { explorer } from './lib/stellar';
 import { testnetHistory, loadGroupHistory, type HistoryEntry } from './lib/history';
 import { buildInviteUrl, getInitialGroupFromUrl, txPhaseLabel } from './lib/invites';
+import { loadKnownGroupIds, rememberGroupIds } from './lib/groupRegistry';
 import { CreateGroupModal, JoinGroupModal } from './GroupModals';
 import './BrandLogo.css';
 import './Transactions.css';
@@ -30,23 +33,42 @@ function formatDuration(seconds: number): string {
   return `${mins}m`;
 }
 
+async function readKnownGroups(groupIds: number[]): Promise<ChainGroup[]> {
+  const groups: ChainGroup[] = [];
+  for (let offset = 0; offset < groupIds.length; offset += 4) {
+    const batch = await Promise.all(groupIds.slice(offset, offset + 4).map(async (id) => {
+      try {
+        return await readTestnetGroup(id);
+      } catch {
+        return null;
+      }
+    }));
+    groups.push(...batch.filter((value): value is ChainGroup => value !== null));
+  }
+  return groups.sort((a, b) => b.id - a.id);
+}
+
 function App() {
   const initialUrl = getInitialGroupFromUrl();
   const [page, setPage] = useState<Page>('overview');
   const [wallet, setWallet] = useState('');
   const [isTestnet, setIsTestnet] = useState(false);
+  const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [modal, setModal] = useState<'create' | 'join' | null>(initialUrl.inviteCode ? 'join' : null);
   const [invitePrefill, setInvitePrefill] = useState<string | null>(initialUrl.inviteCode);
   const [activeGroupId, setActiveGroupId] = useState<number>(initialUrl.groupId);
   const [group, setGroup] = useState<ChainGroup | null>(null);
+  const [knownGroupIds, setKnownGroupIds] = useState<number[]>(() => loadKnownGroupIds(initialUrl.groupId));
+  const [knownGroups, setKnownGroups] = useState<ChainGroup[]>([]);
+  const [groupsLoading, setGroupsLoading] = useState(false);
   const [groupError, setGroupError] = useState('');
   const [reputation, setReputation] = useState<ChainReputation | null>(null);
   const [repError, setRepError] = useState('');
   const [repLoading, setRepLoading] = useState(false);
   const [memberReps, setMemberReps] = useState<Record<string, ChainReputation>>({});
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>(testnetHistory);
-  const [historySource, setHistorySource] = useState<'live-rpc' | 'archived-cycle-1'>('archived-cycle-1');
+  const [historySource, setHistorySource] = useState<'live-rpc' | 'saved-cache' | 'archived-cycle-1'>('archived-cycle-1');
 
   const [contribConfirm, setContribConfirm] = useState(false);
   const [contribPhase, setContribPhase] = useState<TxPhase | null>(null);
@@ -74,6 +96,18 @@ function App() {
       .catch((error: unknown) => { if (active) { setGroup(null); setGroupError(error instanceof Error ? error.message : 'Could not read the group from Stellar Testnet.'); } });
     return () => { active = false; };
   }, [activeGroupId]);
+
+  useEffect(() => {
+    let active = true;
+    setGroupsLoading(true);
+    readKnownGroups(knownGroupIds).then((groups) => {
+      if (active) {
+        setKnownGroups(groups);
+        setGroupsLoading(false);
+      }
+    });
+    return () => { active = false; };
+  }, [knownGroupIds]);
 
   useEffect(() => {
     if (!group) return;
@@ -114,20 +148,60 @@ function App() {
     return () => { active = false; };
   }, [wallet, group]);
 
-  const notify = (message: string) => {
+  const notify = useCallback((message: string) => {
     setNotice(message);
     window.setTimeout(() => setNotice(''), 4500);
-  };
-  const connect = async () => {
+  }, []);
+
+  const applyWallet = useCallback((address: string, onTestnet: boolean) => {
+    const changed = Boolean(wallet && wallet !== address);
+    setWallet(address);
+    setIsTestnet(onTestnet);
+    setWalletMenuOpen(false);
+    if (changed) {
+      setContribConfirm(false);
+      setContribPhase(null);
+      setContribError('');
+      setContribHash('');
+      setReputation(null);
+      setRepError('');
+      void loadGroup(activeGroupId);
+      notify(`Switched to wallet ${short(address, 5)}.`);
+      return;
+    }
+    notify(onTestnet ? 'Freighter connected on Stellar Testnet.' : 'Switch Freighter to Stellar Testnet before signing.');
+  }, [activeGroupId, loadGroup, notify, wallet]);
+
+  const connect = useCallback(async () => {
     try {
       const result = await connectFreighter();
-      setWallet(result.address);
-      setIsTestnet(result.isTestnet);
-      notify(result.isTestnet ? 'Freighter connected on Stellar Testnet.' : `Wallet connected${result.network ? ` on ${result.network}` : ''}. Switch Freighter to Stellar Testnet.`);
+      applyWallet(result.address, result.isTestnet);
     } catch (error) { notify(error instanceof Error ? error.message : 'Could not connect Freighter.'); }
-  };
+  }, [applyWallet, notify]);
+
+  useEffect(() => {
+    if (!wallet) return;
+    let active = true;
+    let lastAddress = wallet;
+    const watcher = new WatchWalletChanges(2500);
+    const result = watcher.watch(({ address, networkPassphrase, error }) => {
+      if (!active || error || !address) return;
+      const onTestnet = networkPassphrase === Networks.TESTNET;
+      setIsTestnet(onTestnet);
+      if (address !== lastAddress) {
+        lastAddress = address;
+        applyWallet(address, onTestnet);
+      }
+    });
+    if (result.error) notify(result.error.message);
+    return () => {
+      active = false;
+      watcher.stop();
+    };
+  }, [applyWallet, notify, wallet]);
 
   const switchGroup = (groupId: number) => {
+    setKnownGroupIds(rememberGroupIds(activeGroupId, groupId));
     setActiveGroupId(groupId);
     setContribConfirm(false);
     setContribError('');
@@ -183,6 +257,7 @@ function App() {
   const isPastGrace = Boolean(group?.active && graceEndAt > 0 && nowSec > graceEndAt);
   const groupExplorer = import.meta.env.VITE_CONTRACT_ID
     ? `https://stellar.expert/explorer/testnet/contract/${import.meta.env.VITE_CONTRACT_ID}` : undefined;
+  const myGroups = knownGroups.filter((item) => !wallet || item.members.includes(wallet));
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -192,7 +267,7 @@ function App() {
       </div>
       <div className="workspace-card"><span className="workspace-avatar">P</span><span><b>PayWise workspace</b><small>Stellar Testnet</small></span><span className="workspace-status" /></div>
       <p className="nav-label">WORKSPACE</p>
-      <nav className="side-nav" aria-label="Main navigation">{nav.map(([id, label, Icon]) => <button key={id} className={`nav-item ${page === id ? 'selected' : ''}`} onClick={() => setPage(id)}><Icon size={18} /><span>{label}</span>{id === 'groups' && group && <small className="nav-count">{group.active ? 1 : 0}</small>}</button>)}</nav>
+      <nav className="side-nav" aria-label="Main navigation">{nav.map(([id, label, Icon]) => <button key={id} className={`nav-item ${page === id ? 'selected' : ''}`} onClick={() => setPage(id)}><Icon size={18} /><span>{label}</span>{id === 'groups' && <small className="nav-count">{myGroups.length}</small>}</button>)}</nav>
       <div className="sidebar-bottom">
         <div className="guide-card"><div className="guide-card-head"><b>New to Ajo?</b><CircleHelp size={15} /></div><p>Members contribute together, then take turns receiving the pool.</p><button onClick={() => notify('Ajo and Esusu are rotating savings circles. PayWise records group activity on Stellar.')}>How it works <ArrowRight size={13} /></button></div>
         <div className="profile-row"><span className={`profile-dot ${wallet ? 'online' : ''}`} /><span><b>{wallet ? 'Connected wallet' : 'Wallet not connected'}</b><small>{wallet ? short(wallet, 5) : 'Freighter · Testnet'}</small></span></div>
@@ -206,7 +281,30 @@ function App() {
           <span className="network-dot" aria-label="Stellar Testnet" />
         </div>
         <div className="breadcrumb"><span>Workspace</span><span>/</span><b>{pageTitle[page]}</b></div>
-        <div className="topbar-actions"><span className="network-pill" aria-label="Stellar Testnet"><span className="network-dot" /><span>Stellar Testnet</span></span>{wallet ? <button className="wallet-button wallet-connected" onClick={() => notify(`${wallet} · ${isTestnet ? 'Stellar Testnet' : 'Check wallet network'}`)}><i />{short(wallet, 5)}</button> : <button className="wallet-button" onClick={connect}><Wallet size={16} /><span>Connect</span><span className="desktop-only-label"> wallet</span></button>}</div>
+        <div className="topbar-actions">
+          <span className="network-pill" aria-label="Stellar Testnet"><span className="network-dot" /><span>Stellar Testnet</span></span>
+          {wallet ? (
+            <div className="wallet-switcher">
+              <button
+                className="wallet-button wallet-connected"
+                aria-expanded={walletMenuOpen}
+                aria-haspopup="dialog"
+                onClick={() => setWalletMenuOpen((open) => !open)}
+              ><i />{short(wallet, 5)}</button>
+              {walletMenuOpen && (
+                <section className="wallet-menu" role="dialog" aria-label="Connected wallet options">
+                  <span className="wallet-menu-label">ACTIVE STELLAR ADDRESS</span>
+                  <code className="wallet-menu-address">{wallet}</code>
+                  <p>Choose another account in Freighter. PayWise will update to that account automatically.</p>
+                  <button className="button button-primary" onClick={() => void connect()}><Wallet size={15} />Refresh from Freighter</button>
+                  <small>Group members, joins, contributions, and reputation remain recorded on Stellar when you switch accounts.</small>
+                </section>
+              )}
+            </div>
+          ) : (
+            <button className="wallet-button" onClick={() => void connect()}><Wallet size={16} /><span>Connect</span><span className="desktop-only-label"> wallet</span></button>
+          )}
+        </div>
       </header>
       <div className="content-wrap">
         <div className="page-heading"><div><p className="eyebrow">AJO, WITH EVERY MOVE ACCOUNTED FOR</p><h1>{page === 'overview' ? 'Your savings circle' : page === 'groups' ? 'Your groups' : page === 'ledger' ? 'Activity record' : 'Your reputation'}</h1><p className="page-intro">{page === 'overview' ? 'See the live status of your group on Stellar Testnet.' : page === 'groups' ? 'Groups read directly from the PayWise contract.' : page === 'ledger' ? 'Confirmed transactions from the completed testnet cycle.' : 'Reputation data comes from the contract for your connected member wallet.'}</p></div><div className="heading-actions"><button className="button button-light" onClick={() => setModal('create')}><Plus size={17} />Create group</button><button className="button button-primary" onClick={() => { setInvitePrefill(null); setModal('join'); }}><Link2 size={17} />Join with code</button></div></div>
@@ -419,13 +517,13 @@ function App() {
                 <p className="cycle-explainer">The payout order is immutable on-chain. Member aliases are not stored in the contract.</p>
               </section>
             </div>
-            <section className="surface recent-card"><div className="section-heading"><div><p className="eyebrow">{historySource === 'live-rpc' ? 'LIVE TESTNET EVENTS' : 'VERIFIED TESTNET HISTORY'}</p><h2>{historySource === 'live-rpc' ? `Group #${group.id} activity` : 'First completed cycle'}</h2></div><button className="inline-link" onClick={() => setPage('ledger')}>Full activity <ArrowRight size={15} /></button></div><div className="recent-events">{historyEntries.length ? historyEntries.slice(0, 3).map((event, index) => <div className="recent-event" key={`${event.kind}-${event.hash}-${index}`}><span className="event-hash-pill">{short(event.hash, 6)}</span><span className="event-copy"><b>{event.kind} · {event.member}</b><small>{event.note}</small></span><b className="event-amount">{event.amount ?? ''}</b><a className="event-open" href={explorer(event.hash)} target="_blank" rel="noreferrer" aria-label="Open transaction in Stellar Expert"><ExternalLink size={15} /></a></div>) : <div className="empty-state">No recent contract events found for Group #{group.id}.</div>}</div></section>
+            <section className="surface recent-card"><div className="section-heading"><div><p className="eyebrow">{historySource === 'live-rpc' ? 'LIVE TESTNET EVENTS' : historySource === 'saved-cache' ? 'SAVED TESTNET EVENTS' : 'VERIFIED TESTNET HISTORY'}</p><h2>{historySource === 'archived-cycle-1' ? 'First completed cycle' : `Group #${group.id} activity`}</h2></div><button className="inline-link" onClick={() => setPage('ledger')}>Full activity <ArrowRight size={15} /></button></div><div className="recent-events">{historyEntries.length ? historyEntries.slice(0, 3).map((event, index) => <div className="recent-event" key={`${event.kind}-${event.hash}-${index}`}><span className="event-hash-pill">{short(event.hash, 6)}</span><span className="event-copy"><b>{event.kind} · {event.member}</b><small>{event.note}</small></span><b className="event-amount">{event.amount ?? ''}</b><a className="event-open" href={explorer(event.hash)} target="_blank" rel="noreferrer" aria-label="Open transaction in Stellar Expert"><ExternalLink size={15} /></a></div>) : <div className="empty-state">No recent contract events found for Group #{group.id}.</div>}</div></section>
           </>}
         </>}
 
-        {page === 'groups' && <section className="surface page-surface"><div className="section-heading"><div><p className="eyebrow">CONTRACT GROUPS</p><h2>Groups on this deployment</h2></div></div>{group ? <button className="group-listing" onClick={() => setPage('overview')}><span className="group-symbol">{group.name.slice(0, 1) || 'P'}</span><span className="group-listing-copy"><b>{group.name || `Group #${group.id}`}</b><small>Group #{group.id} · {group.members.length} places · {xlm(group.contribution)} per cycle</small></span><span className={`group-state ${group.active ? '' : 'group-state-done'}`}>{group.active ? <Radio size={14} /> : <CircleCheck size={14} />}{group.active ? 'Active' : 'Completed'}</span><ArrowRight className="group-arrow" size={17} /></button> : <p className="section-description">{groupError || 'Loading the group from Stellar Testnet…'}</p>}<div className="honest-note"><ShieldCheck size={19} /><p><b>Connected to Stellar Testnet.</b><br />Creating, joining, and contributing submit real Soroban transactions signed with Freighter.</p></div></section>}
+        {page === 'groups' && <section className="surface page-surface"><div className="section-heading"><div><p className="eyebrow">CONTRACT GROUPS</p><h2>{wallet ? 'Groups for this wallet' : 'Groups saved in this browser'}</h2></div><span className="count-chip">{myGroups.length} groups</span></div>{myGroups.length ? <div className="group-listings">{myGroups.map((item) => <button className={`group-listing ${item.id === activeGroupId ? 'group-listing-selected' : ''}`} key={item.id} aria-current={item.id === activeGroupId ? 'page' : undefined} onClick={() => switchGroup(item.id)}><span className="group-symbol">{item.name.slice(0, 1) || 'P'}</span><span className="group-listing-copy"><b>{item.name || `Group #${item.id}`}</b><small>Group #{item.id} · {item.members.length} places · {item.joined.length}/{item.members.length} joined · {xlm(item.contribution)} per cycle</small></span><span className={`group-state ${item.active ? '' : 'group-state-done'}`}>{item.active ? <Radio size={14} /> : <CircleCheck size={14} />}{item.active ? 'Active' : 'Completed'}</span><ArrowRight className="group-arrow" size={17} /></button>)}</div> : <p className="section-description">{groupsLoading ? 'Loading saved groups from Stellar Testnet…' : wallet ? 'No saved groups include this wallet address.' : 'No groups have been opened in this browser yet.'}</p>}<div className="honest-note"><ShieldCheck size={19} /><p><b>Connected to Stellar Testnet.</b><br />Creating, joining, and contributing submit real Soroban transactions signed with Freighter.</p></div></section>}
 
-        {page === 'ledger' && <section className="surface page-surface ledger-surface"><div className="section-heading"><div><p className="eyebrow">GROUP #{activeGroupId} · {historySource === 'live-rpc' ? 'LIVE EVENTS' : 'CYCLE 1'}</p><h2>Confirmed testnet transactions</h2></div><span className="count-chip">{historyEntries.length} records</span></div><p className="section-description">{historySource === 'live-rpc' ? 'Contract events queried from Soroban RPC with Stellar Expert links.' : 'Transactions from the first completed cycle. Each entry links to Stellar Expert.'}</p><div className="ledger-list">{historyEntries.length ? historyEntries.map((event, index) => <article className="ledger-row" key={`${event.kind}-${event.hash}-${index}`}><span className={`ledger-icon ${event.kind === 'Payout' ? 'ledger-payout' : ''}`}>{event.kind === 'Payout' ? <ArrowDownLeft size={17} /> : event.kind === 'Group created' ? <Plus size={17} /> : event.kind === 'Member joined' ? <Users size={17} /> : <ArrowUpRight size={17} />}</span><div className="ledger-copy"><b>{event.kind}<span> · </span>{event.member}</b><small>{event.note}{event.amount ? ` · ${event.amount}` : ''}</small><a href={explorer(event.hash)} target="_blank" rel="noreferrer">{short(event.hash, 12)} <ExternalLink size={13} /></a></div><span className="confirmed-tag"><CircleCheck size={14} /> Confirmed</span></article>) : <div className="empty-state">No on-chain events found for Group #{activeGroupId} in the current RPC window.</div>}</div></section>}
+        {page === 'ledger' && <section className="surface page-surface ledger-surface"><div className="section-heading"><div><p className="eyebrow">GROUP #{activeGroupId} · {historySource === 'live-rpc' ? 'LIVE EVENTS' : historySource === 'saved-cache' ? 'SAVED EVENTS' : 'CYCLE 1'}</p><h2>Confirmed testnet transactions</h2></div><span className="count-chip">{historyEntries.length} records</span></div><p className="section-description">{historySource === 'live-rpc' ? 'Contract events queried from Soroban RPC with Stellar Expert links.' : historySource === 'saved-cache' ? 'Events previously loaded in this browser. Each transaction remains verifiable on Stellar Expert.' : 'Transactions from the first completed cycle. Each entry links to Stellar Expert.'}</p><div className="ledger-list">{historyEntries.length ? historyEntries.map((event, index) => <article className="ledger-row" key={`${event.kind}-${event.hash}-${index}`}><span className={`ledger-icon ${event.kind === 'Payout' ? 'ledger-payout' : ''}`}>{event.kind === 'Payout' ? <ArrowDownLeft size={17} /> : event.kind === 'Group created' ? <Plus size={17} /> : event.kind === 'Member joined' ? <Users size={17} /> : <ArrowUpRight size={17} />}</span><div className="ledger-copy"><b>{event.kind}<span> · </span>{event.member}</b><small>{event.note}{event.amount ? ` · ${event.amount}` : ''}</small><a href={explorer(event.hash)} target="_blank" rel="noreferrer">{short(event.hash, 12)} <ExternalLink size={13} /></a></div><span className="confirmed-tag"><CircleCheck size={14} /> Confirmed</span></article>) : <div className="empty-state">No on-chain events found for Group #{activeGroupId} in the current RPC window.</div>}</div></section>}
 
         {page === 'reputation' && <section className="surface reputation-surface"><div className="section-heading"><div><p className="eyebrow">ON-CHAIN MEMBER RECORD</p><h2>Your reputation</h2></div><ShieldCheck size={25} className="rep-shield" /></div>{!wallet ? <div className="reputation-empty"><div className="empty-icon"><Wallet size={23} /></div><h3>Connect your wallet to check your record</h3><p>PayWise reads the reputation score for your public address from the contract. Your wallet must be a member of group #0.</p><button className="button button-primary" onClick={connect}><Wallet size={17} />Connect wallet</button></div> : !group?.members.includes(wallet) ? <div className="reputation-empty"><div className="empty-icon"><Users size={23} /></div><h3>This wallet is not a member of group #0</h3><p>Reputation is available for member addresses recorded by the PayWise contract.</p></div> : repLoading ? <div className="loading-card"><span className="spinner" />Reading reputation from Soroban RPC…</div> : repError ? <div className="notice-card error-card"><b>Reputation could not be loaded</b><p>{repError}</p></div> : reputation && <><div className="rep-score"><span>REPUTATION SCORE</span><b>{reputation.score}<small> points</small></b><p>Read from the contract for <code>{short(wallet, 9)}</code></p></div><div className="rep-breakdown"><div><span>On-time contributions</span><b>{reputation.onTime}</b></div><div><span>Late contributions</span><b>{reputation.late}</b></div><div><span>Defaults</span><b>{reputation.defaults}</b></div></div></>}</section>}
 

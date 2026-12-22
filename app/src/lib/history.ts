@@ -20,6 +20,9 @@ export type HistoryEntry = {
 
 const contractId = import.meta.env.VITE_CONTRACT_ID as string | undefined;
 const server = new rpc.Server(rpcUrl);
+const historyKinds: HistoryKind[] = [
+  'Payout', 'Contribution', 'Member joined', 'Group created', 'Late payment', 'Default', 'Group cancelled',
+];
 
 const shortAddr = (value: string) => (value ? `${value.slice(0, 6)}…${value.slice(-4)}` : 'Member');
 const formatXlm = (stroops: unknown) => `${(Number(stroops ?? 0) / 10_000_000).toFixed(2)} XLM`;
@@ -27,6 +30,51 @@ const formatXlm = (stroops: unknown) => `${(Number(stroops ?? 0) / 10_000_000).t
 function labelForAddress(address: string, members: string[]): string {
   const idx = members.indexOf(address);
   return idx >= 0 ? `Member ${idx + 1} (${shortAddr(address)})` : shortAddr(address);
+}
+
+function historyCacheKey(groupId: number): string {
+  return `paywise:history:${contractId}:${groupId}`;
+}
+
+function readSavedHistory(groupId: number): HistoryEntry[] {
+  if (typeof window === 'undefined' || !contractId) return [];
+  try {
+    const raw: unknown = JSON.parse(window.localStorage.getItem(historyCacheKey(groupId)) ?? '[]');
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((item): item is HistoryEntry => Boolean(
+      item && typeof item === 'object' &&
+      historyKinds.includes((item as HistoryEntry).kind) &&
+      typeof (item as HistoryEntry).member === 'string' &&
+      typeof (item as HistoryEntry).note === 'string' &&
+      typeof (item as HistoryEntry).hash === 'string' &&
+      ((item as HistoryEntry).amount === undefined || typeof (item as HistoryEntry).amount === 'string'),
+    ));
+  } catch {
+    return [];
+  }
+}
+
+function saveHistory(groupId: number, entries: HistoryEntry[]): void {
+  if (typeof window === 'undefined' || !contractId) return;
+  try {
+    window.localStorage.setItem(historyCacheKey(groupId), JSON.stringify(entries));
+  } catch {
+    // The on-chain records remain available even when browser storage is disabled or full.
+  }
+}
+
+function mergeHistory(...groups: HistoryEntry[][]): HistoryEntry[] {
+  const seen = new Set<string>();
+  const merged: HistoryEntry[] = [];
+  for (const entries of groups) {
+    for (const entry of entries) {
+      const key = `${entry.kind}:${entry.hash}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(entry);
+    }
+  }
+  return merged;
 }
 
 // Confirmed testnet transactions for group 0, collected from the completed first cycle.
@@ -45,12 +93,13 @@ export const testnetHistory: HistoryEntry[] = [
 
 export async function loadGroupHistory(groupId: number, members: string[]): Promise<{
   entries: HistoryEntry[];
-  source: 'live-rpc' | 'archived-cycle-1';
+  source: 'live-rpc' | 'saved-cache' | 'archived-cycle-1';
 }> {
   if (!contractId) {
     return { entries: groupId === 0 ? testnetHistory : [], source: 'archived-cycle-1' };
   }
 
+  const saved = readSavedHistory(groupId);
   try {
     const latest = await server.getLatestLedger();
     // Soroban public RPC retains recent ledgers (~17,280 ledgers ≈ 24h); query from ~16,000 ledgers back.
@@ -131,11 +180,15 @@ export async function loadGroupHistory(groupId: number, members: string[]): Prom
     }
 
     if (parsed.length > 0) {
-      return { entries: parsed, source: 'live-rpc' };
+      const entries = mergeHistory(parsed, saved);
+      saveHistory(groupId, entries);
+      return { entries, source: 'live-rpc' };
     }
   } catch {
-    // Fall back to archived Cycle 1 records for Group #0 if RPC retention window has no events.
+    // Use the saved browser history or archived Cycle 1 records if RPC events are unavailable.
   }
+
+  if (saved.length > 0) return { entries: saved, source: 'saved-cache' };
 
   return {
     entries: groupId === 0 ? testnetHistory : [],

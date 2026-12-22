@@ -17,6 +17,7 @@ const contractId = import.meta.env.VITE_CONTRACT_ID as string | undefined;
 const sourceAccount = import.meta.env.VITE_READ_ACCOUNT as string | undefined;
 const configuredAssetId = import.meta.env.VITE_ASSET_ID as string | undefined;
 const server = new rpc.Server(rpcUrl);
+const MAX_GROUP_CREATION_FEE_STROOPS = 1_000_000n; // 0.1 XLM
 
 export type TxPhase = 'simulating' | 'signing' | 'submitting' | 'confirming';
 
@@ -99,6 +100,12 @@ async function submitContractCall(
   const simulation = await server.simulateTransaction(transaction);
   if (rpc.Api.isSimulationError(simulation)) {
     throw new Error(friendlyError(simulation.error));
+  }
+
+  const estimatedFee = BigInt(simulation.minResourceFee) + BigInt(BASE_FEE);
+  if (method === 'create_group' && estimatedFee > MAX_GROUP_CREATION_FEE_STROOPS) {
+    const feeXlm = (Number(estimatedFee) / 10_000_000).toFixed(4);
+    throw new Error(`Estimated group creation fee is ${feeXlm} XLM, above PayWise's 0.1 XLM safety limit. No transaction was sent.`);
   }
 
   const assembled = rpc.assembleTransaction(transaction, simulation).build();

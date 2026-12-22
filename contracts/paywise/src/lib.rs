@@ -6,6 +6,8 @@ const MAX_MEMBERS: u32 = 12;
 const MAX_NAME_BYTES: u32 = 64;
 const MAX_CYCLE_SECONDS: u64 = 31 * 86_400;
 const MAX_GRACE_SECONDS: u64 = 7 * 86_400;
+// Stellar Testnet's minimum persistent TTL is currently 120,960 ledgers (7 days).
+const MIN_GROUP_TTL_LEDGERS: u32 = 120_960;
 const LATE_PENALTY: i32 = 5;
 const DEFAULT_PENALTY: i32 = 25;
 
@@ -171,8 +173,8 @@ impl PayWise {
         member.require_auth();
         let group = Self::load(&env, group_id);
         let key = Key::Owed(group_id, member.clone());
-        let amount: i128 = env.storage().persistent().get(&key).expect("nothing to claim");
-        env.storage().persistent().remove(&key);
+        let amount: i128 = env.storage().instance().get(&key).expect("nothing to claim");
+        env.storage().instance().remove(&key);
         token::Client::new(&env, &group.asset).transfer(&env.current_contract_address(), &member, &amount);
     }
 
@@ -181,37 +183,35 @@ impl PayWise {
     pub fn get_joined(env: Env, group_id: u64) -> Vec<Address> { Self::load(&env, group_id).joined }
     pub fn get_reputation(env: Env, member: Address) -> Reputation { Self::reputation_for(&env, &member) }
     pub fn get_owed(env: Env, group_id: u64, member: Address) -> i128 {
-        env.storage().persistent().get(&Key::Owed(group_id, member)).unwrap_or(0)
+        env.storage().instance().get(&Key::Owed(group_id, member)).unwrap_or(0)
     }
 }
 
 impl PayWise {
     fn load(env: &Env, id: u64) -> Group {
-        env.storage().persistent().get(&Key::Group(id)).expect("unknown group")
+        env.storage().instance().get(&Key::Group(id)).expect("unknown group")
     }
 
     fn save(env: &Env, group: &Group) {
         let key = Key::Group(group.id);
-        env.storage().persistent().set(&key, group);
-        Self::keep(env, &key);
+        // Group data shares the contract instance entry to avoid a separate
+        // persistent ledger entry and its high rent on Testnet.
+        env.storage().instance().set(&key, group);
         let max = env.storage().max_ttl();
-        env.storage().instance().extend_ttl(max / 2, max);
-    }
-
-    fn keep(env: &Env, key: &Key) {
-        let max = env.storage().max_ttl();
-        env.storage().persistent().extend_ttl(key, max / 2, max);
+        let cycle_window = group.cycle_seconds.saturating_add(group.grace_seconds);
+        let needed = cycle_window.saturating_add(4) / 5;
+        let ttl = (needed as u32).max(MIN_GROUP_TTL_LEDGERS).min(max);
+        env.storage().instance().extend_ttl(ttl / 2, ttl);
     }
 
     fn reputation_for(env: &Env, member: &Address) -> Reputation {
-        env.storage().persistent().get(&Key::Reputation(member.clone()))
+        env.storage().instance().get(&Key::Reputation(member.clone()))
             .unwrap_or(Reputation { score: 100, on_time: 0, late: 0, defaults: 0 })
     }
 
     fn save_reputation(env: &Env, member: &Address, rep: &Reputation) {
         let key = Key::Reputation(member.clone());
-        env.storage().persistent().set(&key, rep);
-        Self::keep(env, &key);
+        env.storage().instance().set(&key, rep);
     }
 
     /// A recipient who cannot receive must not block everyone else.
@@ -219,9 +219,8 @@ impl PayWise {
         let client = token::Client::new(env, &group.asset);
         if client.try_transfer(&env.current_contract_address(), to, &amount).is_err() {
             let key = Key::Owed(group.id, to.clone());
-            let owed: i128 = env.storage().persistent().get(&key).unwrap_or(0);
-            env.storage().persistent().set(&key, &(owed + amount));
-            Self::keep(env, &key);
+            let owed: i128 = env.storage().instance().get(&key).unwrap_or(0);
+            env.storage().instance().set(&key, &(owed + amount));
             env.events().publish((symbol_short!("owed"), group.id), (to.clone(), amount));
         }
     }

@@ -26,7 +26,7 @@ import { explorer } from './lib/stellar';
 const short = (value: string, start = 6) => (value ? `${value.slice(0, start)}…${value.slice(-4)}` : '—');
 const xlm = (stroops: number) => `${(stroops / 10_000_000).toFixed(2)} XLM`;
 
-function parseAddresses(raw: string): { valid: string[]; invalid: string[] } {
+function parseAddresses(raw: string): { valid: string[]; invalid: string[]; duplicates: string[] } {
   const parts = raw
     .split(/[\s,;]+/)
     .map((s) => s.trim())
@@ -34,13 +34,17 @@ function parseAddresses(raw: string): { valid: string[]; invalid: string[] } {
   const seen = new Set<string>();
   const valid: string[] = [];
   const invalid: string[] = [];
+  const duplicates: string[] = [];
   for (const addr of parts) {
-    if (seen.has(addr)) continue;
+    if (seen.has(addr)) {
+      duplicates.push(addr);
+      continue;
+    }
     seen.add(addr);
     if (StrKey.isValidEd25519PublicKey(addr)) valid.push(addr);
     else invalid.push(addr);
   }
-  return { valid, invalid };
+  return { valid, invalid, duplicates };
 }
 
 type CreateProps = {
@@ -70,7 +74,7 @@ export function CreateGroupModal({ wallet, isTestnet, onConnect, onClose, onCrea
     }
   }, [wallet, membersInput]);
 
-  const { valid: parsedMembers, invalid: invalidAddresses } = useMemo(
+  const { valid: parsedMembers, invalid: invalidAddresses, duplicates } = useMemo(
     () => parseAddresses(membersInput),
     [membersInput],
   );
@@ -96,18 +100,28 @@ export function CreateGroupModal({ wallet, isTestnet, onConnect, onClose, onCrea
 
   const contributionNum = Number(contribution);
   const walletIncluded = Boolean(wallet && parsedMembers.includes(wallet));
+  const disabledReason = !wallet
+    ? 'Connect your Freighter wallet first.'
+    : !isTestnet
+      ? 'Switch Freighter to Stellar Testnet.'
+      : !name.trim()
+        ? 'Enter a group name.'
+        : !Number.isFinite(contributionNum) || contributionNum <= 0
+          ? 'Enter a contribution amount greater than 0.'
+          : invalidAddresses.length > 0
+            ? `Invalid Stellar address: ${short(invalidAddresses[0], 6)}`
+            : parsedMembers.length < 2
+              ? `Need at least 2 unique member addresses (currently ${parsedMembers.length}).`
+              : parsedMembers.length > 12
+                ? `Maximum 12 members allowed (currently ${parsedMembers.length}).`
+                : !walletIncluded
+                  ? `Include your connected wallet (${short(wallet)}) in the member list.`
+                  : '';
+
   const canSubmit =
-    Boolean(wallet) &&
-    isTestnet &&
     !phase &&
-    name.trim().length > 0 &&
+    !disabledReason &&
     name.trim().length <= 64 &&
-    Number.isFinite(contributionNum) &&
-    contributionNum > 0 &&
-    invalidAddresses.length === 0 &&
-    parsedMembers.length >= 2 &&
-    parsedMembers.length <= 12 &&
-    walletIncluded &&
     payoutOrder.length === parsedMembers.length;
 
   const submit = async () => {
@@ -285,6 +299,20 @@ export function CreateGroupModal({ wallet, isTestnet, onConnect, onClose, onCrea
               <div className="tx-banner tx-banner-error">
                 <ShieldAlert size={17} />
                 <span>{txError}</span>
+              </div>
+            )}
+
+            {duplicates.length > 0 && (
+              <div className="tx-banner tx-banner-error">
+                <ShieldAlert size={17} />
+                <span>Duplicate address ignored ({short(duplicates[0], 6)}). Each member must be a different Stellar address.</span>
+              </div>
+            )}
+
+            {disabledReason && !phase && !duplicates.length && (
+              <div className="tx-banner tx-banner-error">
+                <ShieldAlert size={17} />
+                <span>{disabledReason}</span>
               </div>
             )}
 

@@ -403,6 +403,52 @@ textarea {
   display: inline-block;
 }
 
+.wallet-switcher {
+  position: relative;
+}
+
+.wallet-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: min(360px, calc(100vw - 24px));
+  display: grid;
+  gap: 11px;
+  padding: 16px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: 0 16px 40px rgba(15, 23, 18, 0.18);
+}
+
+.wallet-menu-label {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+
+.wallet-menu-address {
+  overflow-wrap: anywhere;
+  color: var(--ink-primary);
+  font-size: 11px;
+}
+
+.wallet-menu p,
+.wallet-menu small {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.wallet-menu .button {
+  justify-content: center;
+}
+
 /* Content Wrap & Page Heading */
 .content-wrap {
   max-width: 1120px;
@@ -1017,6 +1063,11 @@ textarea {
 }
 
 /* Groups & Reputation Pages */
+.group-listings {
+  display: grid;
+  gap: 10px;
+}
+
 .group-listing {
   width: 100%;
   display: flex;
@@ -1032,6 +1083,11 @@ textarea {
 
 .group-listing:hover {
   border-color: var(--hairline-strong);
+}
+
+.group-listing-selected {
+  border-color: var(--pine);
+  background: var(--pine-soft);
 }
 
 .group-symbol {
@@ -1417,6 +1473,18 @@ textarea {
   }
   .wallet-connected {
     background: #252523;
+    color: #ffffff;
+  }
+  .wallet-menu {
+    position: fixed;
+    top: 64px;
+    right: 12px;
+    background: #252523;
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+  }
+  .wallet-menu-address {
     color: #ffffff;
   }
   .content-wrap {

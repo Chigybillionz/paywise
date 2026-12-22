@@ -4,13 +4,15 @@
 
 ## Current testnet deployment
 
-> This deployment runs the previous contract (no deposits). Redeploy and update the ID, hashes and demo details below.
-
 - Network: Stellar Testnet
-- Contract ID: [`CAAOO35RRZAATVLPFQE74TN24CSBQKD6Z4KCQCLTNQ5SCMJKDRWH4QPG`](https://stellar.expert/explorer/testnet/contract/CAAOO35RRZAATVLPFQE74TN24CSBQKD6Z4KCQCLTNQ5SCMJKDRWH4QPG)
-- Contract WASM hash: `0948bd31d3f5ee0acc23f9730c7460e005e093d49d3b6b98fec546afd8cb28ba`
-- Demo group: ID `0`, 4 testnet accounts, 10 XLM contribution, 7-day cycle
-- Result: all four joined and contributed; the final contribution automatically transferred the 40 XLM pool to payout-order member 1. The group is active in cycle 2 with a zero pool.
+- Contract ID: [`CAXB43DKZ5IXE23LUZ3Y3AS54CMIA6ZTBLOBEACDQXGSSN32B7ZRT55H`](https://stellar.expert/explorer/testnet/contract/CAXB43DKZ5IXE23LUZ3Y3AS54CMIA6ZTBLOBEACDQXGSSN32B7ZRT55H)
+- Contract WASM hash: `cf867e19e22d897e64f341b90a4f4ed15f7160bf819d5a495f56b8d3b0b03098`
+- New deployment; create the first group from the app. Group creation uses a 7-day minimum rolling storage lifetime on Testnet and simulation currently estimates about `0.0649 XLM` for a 1-day group.
+- Group, reputation, and owed records share contract instance storage to avoid the large persistent-entry rent on Testnet. This storage is bounded by the network's contract instance size limit.
+
+### Archived testnet demo
+
+The transaction history below belongs to the earlier contract deployment `CAAOO35RRZAATVLPFQE74TN24CSBQKD6Z4KCQCLTNQ5SCMJKDRWH4QPG`, not the current deployment.
 
 All 11 transaction results below were fetched from Stellar testnet RPC and returned success. Open the linked Stellar Expert page to inspect each transaction.
 
@@ -63,7 +65,7 @@ Copy `.env.example` to `app/.env`, then set the deployed contract ID and a funde
 
 ```dotenv
 VITE_STELLAR_NETWORK=testnet
-VITE_CONTRACT_ID=CAAOO35RRZAATVLPFQE74TN24CSBQKD6Z4KCQCLTNQ5SCMJKDRWH4QPG
+VITE_CONTRACT_ID=CAXB43DKZ5IXE23LUZ3Y3AS54CMIA6ZTBLOBEACDQXGSSN32B7ZRT55H
 VITE_READ_ACCOUNT=YOUR_FUNDED_TESTNET_PUBLIC_KEY
 VITE_STELLAR_RPC=https://soroban-testnet.stellar.org
 VITE_HORIZON=https://horizon-testnet.stellar.org
@@ -74,7 +76,7 @@ The app never needs a secret key or seed phrase. `app/.env` is gitignored. Conne
 To query the configured public testnet group directly with the same Stellar SDK read flow used by the dashboard:
 
 ```sh
-node app/verify-live.mjs CAAOO35RRZAATVLPFQE74TN24CSBQKD6Z4KCQCLTNQ5SCMJKDRWH4QPG YOUR_FUNDED_TESTNET_PUBLIC_KEY
+node app/verify-live.mjs CAXB43DKZ5IXE23LUZ3Y3AS54CMIA6ZTBLOBEACDQXGSSN32B7ZRT55H YOUR_FUNDED_TESTNET_PUBLIC_KEY
 ```
 
 ## Contract build and tests
