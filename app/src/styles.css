@@ -449,6 +449,36 @@ textarea {
   justify-content: center;
 }
 
+.group-access-card {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 22px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--bg-surface);
+}
+
+.group-access-card .modal-mark {
+  margin: 0;
+}
+
+.group-access-card h2,
+.group-access-card p {
+  margin: 0;
+}
+
+.group-access-card h2 {
+  font-size: 18px;
+}
+
+.group-access-card p {
+  max-width: 640px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
 /* Content Wrap & Page Heading */
 .content-wrap {
   max-width: 1120px;

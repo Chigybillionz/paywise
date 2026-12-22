@@ -444,7 +444,7 @@ export function JoinGroupModal({ wallet, isTestnet, initialInviteCode, onConnect
           </div>
         )}
 
-        {preview && (
+        {preview && wallet && isMember && (
           <div className="join-preview-card">
             <h3>{preview.name || `Group #${preview.id}`}</h3>
             <div className="join-preview-meta">
@@ -453,16 +453,18 @@ export function JoinGroupModal({ wallet, isTestnet, initialInviteCode, onConnect
               <span>Joined: <strong>{preview.joined.length} / {preview.members.length}</strong></span>
               <span>Status: <strong>{preview.active ? 'Active' : 'Closed'}</strong></span>
             </div>
-            {wallet && !isMember && (
-              <p style={{ margin: '10px 0 0', color: '#991b1b', fontSize: 12 }}>
-                Wallet <code>{short(wallet)}</code> is not on the member list for this group.
-              </p>
-            )}
             {wallet && alreadyJoined && (
               <p style={{ margin: '10px 0 0', color: '#065f46', fontSize: 12 }}>
                 You have already joined this group.
               </p>
             )}
+          </div>
+        )}
+
+        {preview && wallet && !isMember && (
+          <div className="tx-banner tx-banner-error">
+            <ShieldAlert size={16} />
+            <span>This wallet address is not on the group member list. Group contribution details are hidden.</span>
           </div>
         )}
 

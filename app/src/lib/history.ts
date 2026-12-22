@@ -123,7 +123,12 @@ export async function loadGroupHistory(groupId: number, members: string[]): Prom
       if (!ev.inSuccessfulContractCall || ev.topic.length === 0) continue;
       const name = String(scValToNative(ev.topic[0]) ?? '');
       const val = scValToNative(ev.value);
-      const time = ev.ledgerClosedAt ? new Date(ev.ledgerClosedAt).toLocaleDateString() : 'On-chain';
+      const time = ev.ledgerClosedAt
+        ? new Date(ev.ledgerClosedAt).toLocaleString(undefined, {
+          year: 'numeric', month: 'short', day: 'numeric',
+          hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+        })
+        : 'On-chain time unavailable';
 
       if (name === 'payout' && Array.isArray(val)) {
         parsed.push({
