@@ -384,6 +384,16 @@ export function JoinGroupModal({ wallet, isTestnet, initialInviteCode, onConnect
       setPhase(null);
       setJoinedHash(res.hash);
       onJoined(parsedGroupId);
+      setLookingUp(true);
+      setLookupError('');
+      try {
+        const refreshed = await readTestnetGroup(parsedGroupId);
+        setPreview(refreshed);
+      } catch {
+        setLookupError('Joined on-chain, but the member count could not be refreshed. Reopen the invite to verify it.');
+      } finally {
+        setLookingUp(false);
+      }
     } catch (error) {
       setPhase(null);
       setTxError(error instanceof Error ? error.message : 'Could not join group on Stellar Testnet.');
