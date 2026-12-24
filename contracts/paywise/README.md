@@ -1,6 +1,22 @@
 # PayWise Soroban contract
 
-This crate contains the current PayWise source. It stores groups, reputation, and owed balances in persistent Soroban storage with rolling TTL extension. The group ID counter remains in instance storage and is extended with group updates. The current source has not been deployed; the existing testnet reference and its recorded WASM hash are described in the root README and refer to an older build.
+This crate contains PayWise's on-chain group and payout rules. The root [README](../../README.md) documents the full browser-to-Stellar architecture, environment setup, deployment status, and product limits.
+
+## Entry points
+
+- `create_group` creates a group with a fixed member list and payout order.
+- `join_group` records a member's authorization and locks one contribution as a deposit.
+- `contribute` accepts the current cycle contribution, updates reputation, and pays the scheduled recipient when the group is fully funded.
+- `settle_overdue` lets anyone settle after the grace period. Deposits cover one missed contribution each; an uncovered default cancels the group and returns the current pool and remaining deposits.
+- `cancel_unstarted` returns deposits before the first cycle starts. The organiser or a joined member may call it.
+- `claim` lets a recipient collect a failed transfer recorded as owed.
+- `get_group`, `get_members`, `get_joined`, `get_reputation`, and `get_owed` expose contract state for reads.
+
+## Rules and storage
+
+A group has 2-12 unique members, a positive contribution, a name up to 64 bytes, a cycle longer than zero and no longer than 31 days, and a grace period from zero to 7 days. The organiser must be a member, and the payout order must contain each member.
+
+Group, reputation, and owed records use persistent Soroban storage. `NextId` remains in instance storage. The group TTL is based on cycle plus grace time, rounded to five-second ledgers, with a seven-day minimum and the network maximum as the upper bound. Group updates extend the group, instance, and tracked owed entries; reputation records use the associated group's TTL horizon. These are rolling TTLs, not permanent storage. An owed balance may become stranded if its group and owed record expire before the member claims it.
 
 ## Build and verify
 
@@ -13,24 +29,4 @@ cargo test --manifest-path contracts/paywise/Cargo.toml
 stellar contract build --manifest-path contracts/paywise/Cargo.toml
 ```
 
-Deploy and invoke only on Stellar Testnet. The browser uses Freighter for transaction signing; never put a secret key or seed phrase in the app or repository.
-
-## Rules
-
-- A group has 2-12 unique members, a fixed payout order containing those members, a positive contribution, a cycle length of at most 31 days, and a grace period of at most 7 days. Names are limited to 64 bytes.
-- `join_group` transfers and locks one contribution as a deposit. The first cycle starts when the last member joins. Before it starts, the organiser or any joined member may call `cancel_unstarted` to return deposits.
-- Each joined member contributes once per cycle. When all have paid, the contract transfers the pool to the next fixed recipient and advances the cycle. Deposits are returned after the final payout.
-- Paying after the cycle deadline reduces reputation by 5 points. After the grace deadline, anyone may call `settle_overdue`. A missed member's deposit covers one contribution and reduces reputation by 25 points. If any unpaid member has no deposit available, the group is cancelled and current contributions plus remaining deposits are returned.
-- A failed token transfer is recorded as owed, so a missing trustline or temporarily blocked recipient does not stop the group. The member can call `claim` while the group and owed entries remain in storage.
-
-## Storage and retention
-
-Group entries receive a TTL based on the cycle plus grace window, rounded to five-second ledgers and bounded by the network maximum, with a 120,960-ledger (seven-day) minimum. Reputation and owed entries use the associated group's retention horizon. Group updates extend owed entries tracked for that group; the contract instance is extended alongside group updates.
-
-These are rolling TTLs, not permanent records. If a group and its owed entry expire before the recipient claims, the contract has no admin withdrawal entry point and those tokens may remain stranded. Reputation can also expire after its TTL and start again at the default score of 100.
-
-Reputation is not proof of identity or unique participation. The score can be farmed with multiple wallets; the contract has no Sybil resistance.
-
-## Security and scope
-
-This is an unaudited hackathon prototype for Stellar Testnet only. It has no mainnet deployment and no naira on/off-ramp or SEP-24 integration. Deposits reduce losses from one missed contribution but do not prevent a member from collecting early and leaving. Do not use it with real funds.
+PayWise is a Testnet-only, unaudited prototype. It has no mainnet or naira integration. Reputation is not Sybil-resistant and can be farmed with multiple wallets. Do not use it with real funds.
