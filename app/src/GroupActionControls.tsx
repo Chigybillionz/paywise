@@ -10,6 +10,7 @@ import {
 } from './lib/contract';
 import { explorer } from './lib/stellar';
 import { txPhaseLabel } from './lib/invites';
+import { canCancelUnstarted, canClaimOwed, canSettleOverdue } from './lib/groupActions.js';
 
 type Action = 'settle' | 'claim' | 'cancel';
 
@@ -56,18 +57,9 @@ export function GroupActionControls({ group, wallet, isTestnet, nowSec, onRefres
     return () => { active = false; };
   }, [group.id, wallet]);
 
-  const isOverdue = group.active
-    && group.cycleStartedAt > 0
-    && nowSec > group.cycleStartedAt + group.cycleSeconds + (group.graceSeconds ?? 0);
-  const canSettle = Boolean(wallet && isTestnet && isOverdue);
-  const canClaim = Boolean(wallet && isTestnet && owed !== null && owed > 0);
-  const canCancel = Boolean(
-    wallet
-    && isTestnet
-    && group.active
-    && group.cycleStartedAt === 0
-    && (wallet === group.organiser || group.joined.includes(wallet)),
-  );
+  const canSettle = canSettleOverdue(group, wallet, isTestnet, nowSec);
+  const canClaim = canClaimOwed(wallet, isTestnet, owed);
+  const canCancel = canCancelUnstarted(group, wallet, isTestnet);
 
   const runAction = async () => {
     if (!wallet || !confirming || !isTestnet) return;

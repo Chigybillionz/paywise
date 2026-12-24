@@ -62,6 +62,7 @@ enum Key {
 #[contract]
 pub struct PayWise;
 
+#[allow(clippy::too_many_arguments)]
 #[contractimpl]
 impl PayWise {
     pub fn create_group(
