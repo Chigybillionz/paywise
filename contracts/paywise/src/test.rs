@@ -1,10 +1,18 @@
 use super::*;
-use soroban_sdk::{testutils::{Address as _, IssuerFlags, Ledger as _}, token::StellarAssetClient};
+use soroban_sdk::{
+    testutils::{storage::Persistent as _, Address as _, IssuerFlags, Ledger as _},
+    token::StellarAssetClient,
+};
 
 const CYCLE: u64 = 60;
 const GRACE: u64 = 30;
 
-struct Setup { env: Env, contract: Address, asset: Address, members: Vec<Address> }
+struct Setup {
+    env: Env,
+    contract: Address,
+    asset: Address,
+    members: Vec<Address>,
+}
 
 impl Setup {
     fn new(count: u32) -> Setup {
@@ -21,32 +29,67 @@ impl Setup {
             members.push_back(m);
         }
         let contract = env.register(PayWise, ());
-        Setup { env, contract, asset, members }
+        Setup {
+            env,
+            contract,
+            asset,
+            members,
+        }
     }
-    fn client(&self) -> PayWiseClient<'_> { PayWiseClient::new(&self.env, &self.contract) }
-    fn m(&self, i: u32) -> Address { self.members.get(i).unwrap() }
+    fn client(&self) -> PayWiseClient<'_> {
+        PayWiseClient::new(&self.env, &self.contract)
+    }
+    fn m(&self, i: u32) -> Address {
+        self.members.get(i).unwrap()
+    }
     fn create(&self) -> u64 {
-        self.client().create_group(&self.m(0), &String::from_str(&self.env, "Test Ajo"), &self.asset,
-            &10, &CYCLE, &GRACE, &self.members, &self.members)
+        self.client().create_group(
+            &self.m(0),
+            &String::from_str(&self.env, "Test Ajo"),
+            &self.asset,
+            &10,
+            &CYCLE,
+            &GRACE,
+            &self.members,
+            &self.members,
+        )
     }
     fn started(&self) -> u64 {
         let id = self.create();
-        for m in self.members.iter() { self.client().join_group(&m, &id); }
+        for m in self.members.iter() {
+            self.client().join_group(&m, &id);
+        }
         id
     }
-    fn pay(&self, id: u64, who: &[u32]) { for &i in who { self.client().contribute(&self.m(i), &id); } }
-    fn balance(&self, i: u32) -> i128 { token::Client::new(&self.env, &self.asset).balance(&self.m(i)) }
-    fn held(&self) -> i128 { token::Client::new(&self.env, &self.asset).balance(&self.contract) }
-    fn overdue(&self) { self.env.ledger().with_mut(|l| l.timestamp += CYCLE + GRACE + 1); }
+    fn pay(&self, id: u64, who: &[u32]) {
+        for &i in who {
+            self.client().contribute(&self.m(i), &id);
+        }
+    }
+    fn balance(&self, i: u32) -> i128 {
+        token::Client::new(&self.env, &self.asset).balance(&self.m(i))
+    }
+    fn held(&self) -> i128 {
+        token::Client::new(&self.env, &self.asset).balance(&self.contract)
+    }
+    fn overdue(&self) {
+        self.env
+            .ledger()
+            .with_mut(|l| l.timestamp += CYCLE + GRACE + 1);
+    }
 }
 
 #[test]
 fn full_group_completes_and_returns_deposits() {
     let s = Setup::new(3);
     let id = s.started();
-    for _ in 0..3 { s.pay(id, &[0, 1, 2]); }
+    for _ in 0..3 {
+        s.pay(id, &[0, 1, 2]);
+    }
     assert!(!s.client().get_group(&id).active);
-    for i in 0..3 { assert_eq!(s.balance(i), 100); }
+    for i in 0..3 {
+        assert_eq!(s.balance(i), 100);
+    }
     assert_eq!(s.held(), 0);
 }
 
@@ -141,6 +184,59 @@ fn blocked_recipient_does_not_freeze_the_group() {
 }
 
 #[test]
+fn contract_records_use_persistent_storage_and_extend_ttl() {
+    let s = Setup::new(2);
+    let id = s.started();
+    let group_key = Key::Group(id);
+    let next_id_key = Key::NextId;
+
+    let group_ttl = s.env.as_contract(&s.contract, || {
+        assert!(s.env.storage().persistent().has(&group_key));
+        assert!(s.env.storage().instance().has(&next_id_key));
+        assert!(!s.env.storage().instance().has(&group_key));
+        s.env.storage().persistent().get_ttl(&group_key)
+    });
+    assert!(group_ttl >= MIN_GROUP_TTL_LEDGERS);
+
+    // Move past the threshold so the next group update must extend its TTL.
+    s.env.ledger().set_sequence_number(group_ttl / 2 + 10);
+    s.client().contribute(&s.m(0), &id);
+    let group_ttl_after_update = s.env.as_contract(&s.contract, || {
+        s.env.storage().persistent().get_ttl(&group_key)
+    });
+    assert!(group_ttl_after_update > group_ttl / 2);
+
+    let reputation_key = Key::Reputation(s.m(0));
+    let reputation_ttl = s.env.as_contract(&s.contract, || {
+        assert!(s.env.storage().persistent().has(&reputation_key));
+        assert!(!s.env.storage().instance().has(&reputation_key));
+        s.env.storage().persistent().get_ttl(&reputation_key)
+    });
+    assert_eq!(reputation_ttl, MIN_GROUP_TTL_LEDGERS);
+
+    let blocked = StellarAssetClient::new(&s.env, &s.asset);
+    blocked.set_authorized(&s.m(0), &false);
+    s.client().contribute(&s.m(1), &id);
+    let owed_key = Key::Owed(id, s.m(0));
+    let owed_ttl = s.env.as_contract(&s.contract, || {
+        assert!(s.env.storage().persistent().has(&owed_key));
+        assert!(!s.env.storage().instance().has(&owed_key));
+        s.env.storage().persistent().get_ttl(&owed_key)
+    });
+    assert_eq!(owed_ttl, MIN_GROUP_TTL_LEDGERS);
+    assert!(s.client().get_owed(&id, &s.m(0)) > 0);
+
+    // Group activity also refreshes the persistent owed entry's TTL.
+    blocked.set_authorized(&s.m(0), &true);
+    s.env.ledger().set_sequence_number(group_ttl + 20);
+    s.client().contribute(&s.m(0), &id);
+    let owed_ttl_after_update = s.env.as_contract(&s.contract, || {
+        s.env.storage().persistent().get_ttl(&owed_key)
+    });
+    assert!(owed_ttl_after_update > owed_ttl / 2);
+}
+
+#[test]
 fn rejects_double_payment() {
     let s = Setup::new(2);
     let id = s.started();
@@ -152,8 +248,23 @@ fn rejects_double_payment() {
 fn rejects_bad_terms() {
     let s = Setup::new(13);
     let name = String::from_str(&s.env, "Too big");
-    assert!(s.client().try_create_group(&s.m(0), &name, &s.asset, &10, &CYCLE, &GRACE, &s.members, &s.members).is_err());
+    assert!(s
+        .client()
+        .try_create_group(
+            &s.m(0),
+            &name,
+            &s.asset,
+            &10,
+            &CYCLE,
+            &GRACE,
+            &s.members,
+            &s.members
+        )
+        .is_err());
     let two = s.members.slice(0..2);
     let bad = s.members.slice(1..3);
-    assert!(s.client().try_create_group(&s.m(0), &name, &s.asset, &10, &CYCLE, &GRACE, &two, &bad).is_err());
+    assert!(s
+        .client()
+        .try_create_group(&s.m(0), &name, &s.asset, &10, &CYCLE, &GRACE, &two, &bad)
+        .is_err());
 }
