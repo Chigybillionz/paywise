@@ -189,6 +189,22 @@ export async function readTestnetReputation(member:string):Promise<ChainReputati
   };
 }
 
+export async function readTestnetOwed(groupId: number, member: string): Promise<number> {
+  if (!contractId || !sourceAccount) throw new Error('Set VITE_CONTRACT_ID and VITE_READ_ACCOUNT in app/.env.');
+  const account = await server.getAccount(sourceAccount);
+  const invocation = new Contract(contractId).call(
+    'get_owed',
+    nativeToScVal(groupId, { type: 'u64' }),
+    nativeToScVal(member, { type: 'address' }),
+  );
+  const transaction = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: Networks.TESTNET })
+    .addOperation(invocation).setTimeout(30).build();
+  const simulation = await server.simulateTransaction(transaction);
+  if (rpc.Api.isSimulationError(simulation)) throw new Error(simulation.error);
+  if (!simulation.result) throw new Error('The testnet RPC returned no owed balance.');
+  return Number(scValToNative(simulation.result.retval) ?? 0);
+}
+
 export async function createGroupOnChain(params: {
   organiser: string;
   name: string;
@@ -252,6 +268,54 @@ export async function contributeOnChain(params: {
     'contribute',
     [
       new Address(params.member).toScVal(),
+      nativeToScVal(BigInt(params.groupId), { type: 'u64' }),
+    ],
+    params.onStatus,
+  );
+  return { hash };
+}
+
+export async function settleOverdueOnChain(params: {
+  signer: string;
+  groupId: number;
+  onStatus?: (phase: TxPhase) => void;
+}): Promise<{ hash: string }> {
+  const { hash } = await submitContractCall(
+    params.signer,
+    'settle_overdue',
+    [nativeToScVal(BigInt(params.groupId), { type: 'u64' })],
+    params.onStatus,
+  );
+  return { hash };
+}
+
+export async function claimOwedOnChain(params: {
+  member: string;
+  groupId: number;
+  onStatus?: (phase: TxPhase) => void;
+}): Promise<{ hash: string }> {
+  const { hash } = await submitContractCall(
+    params.member,
+    'claim',
+    [
+      new Address(params.member).toScVal(),
+      nativeToScVal(BigInt(params.groupId), { type: 'u64' }),
+    ],
+    params.onStatus,
+  );
+  return { hash };
+}
+
+export async function cancelUnstartedOnChain(params: {
+  caller: string;
+  groupId: number;
+  onStatus?: (phase: TxPhase) => void;
+}): Promise<{ hash: string }> {
+  const { hash } = await submitContractCall(
+    params.caller,
+    'cancel_unstarted',
+    [
+      new Address(params.caller).toScVal(),
       nativeToScVal(BigInt(params.groupId), { type: 'u64' }),
     ],
     params.onStatus,

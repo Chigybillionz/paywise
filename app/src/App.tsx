@@ -9,6 +9,7 @@ import { loadGroupHistory, type HistoryEntry } from './lib/history';
 import { buildInviteUrl, getInitialGroupFromUrl, txPhaseLabel } from './lib/invites';
 import { loadKnownGroupIds, rememberGroupIds } from './lib/groupRegistry';
 import { CreateGroupModal, JoinGroupModal } from './GroupModals';
+import { GroupActionControls } from './GroupActionControls';
 import './BrandLogo.css';
 import './Transactions.css';
 
@@ -53,6 +54,7 @@ function App() {
   const [page, setPage] = useState<Page>('overview');
   const [wallet, setWallet] = useState('');
   const [isTestnet, setIsTestnet] = useState(false);
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const [walletConnectedAt, setWalletConnectedAt] = useState<number | null>(null);
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [notice, setNotice] = useState('');
@@ -79,6 +81,11 @@ function App() {
   const [showChainDetails, setShowChainDetails] = useState(false);
   const [hideMobileBalance, setHideMobileBalance] = useState(false);
   const [showMobileGuide, setShowMobileGuide] = useState(true);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const loadGroup = useCallback((groupId: number) => {
     setGroupError('');
@@ -252,7 +259,6 @@ function App() {
   const joined = group?.joined ?? [];
   const paid = group?.paidThisCycle ?? [];
   const nextRecipient = group?.payoutOrder[group.currentCycle];
-  const nowSec = Math.floor(Date.now() / 1000);
   const cycleDueAt = group && group.cycleStartedAt > 0 ? group.cycleStartedAt + group.cycleSeconds : 0;
   const graceEndAt = cycleDueAt > 0 ? cycleDueAt + (group?.graceSeconds ?? 0) : 0;
   const isPastDue = Boolean(group?.active && cycleDueAt > 0 && nowSec > cycleDueAt);
@@ -319,6 +325,7 @@ function App() {
           {groupError && <section className="notice-card error-card"><b>Could not load testnet group #{activeGroupId}</b><p>{groupError}</p><button className="button button-light" onClick={() => void loadGroup(activeGroupId)}>Try again</button></section>}
           {!group && !groupError && <section className="loading-card"><span className="spinner" />Reading group #{activeGroupId} from Stellar Testnet…</section>}
           {group && !canViewCurrentGroup && (
+            <>
             <section className="group-access-card">
               <span className="modal-mark"><ShieldAlert size={19} /></span>
               {!wallet ? (
@@ -340,6 +347,8 @@ function App() {
                 </>
               )}
             </section>
+            <GroupActionControls group={group} wallet={wallet} isTestnet={isTestnet} nowSec={nowSec} onRefresh={() => loadGroup(group.id)} onNotify={notify} />
+            </>
           )}
           {group && canViewCurrentGroup && <>
             <div className="mobile-hero">
@@ -504,6 +513,7 @@ function App() {
                   </span>
                 </div>
               )}
+              <GroupActionControls group={group} wallet={wallet} isTestnet={isTestnet} nowSec={nowSec} onRefresh={() => loadGroup(group.id)} onNotify={notify} />
               <div className="mobile-details-wrap">
                 <button type="button" className="mobile-details-toggle" onClick={() => setShowChainDetails((prev) => !prev)} aria-expanded={showChainDetails}>
                   <span>Contract &amp; network details</span>
