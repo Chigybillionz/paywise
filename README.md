@@ -8,7 +8,7 @@ PayWise is a rotating savings (Ajo) app built on Stellar. A group agrees on a co
 - No independent security audit and no mainnet deployment.
 - No naira cash-in or cash-out, fiat integration, or SEP-24 anchor.
 - Reputation is an address-based score, not proof of identity. It can be farmed with multiple wallets.
-- The contract source in this repository includes persistent-storage changes. The repository does not record a verified deployment of that source. The contract ID in `.env.example` is a previously recorded deployment and may point to older code.
+- The current Testnet deployment and matching Wasm hash are listed below. The deployment was made from the current persistent-storage contract source.
 - Do not use PayWise with real funds.
 
 ## How a savings group works
@@ -80,9 +80,17 @@ flowchart LR
 
 Group records get a rolling TTL based on the cycle plus grace period, rounded to five-second ledgers, with a seven-day minimum and the network maximum as the upper bound. Reputation and owed records use the associated group's retention horizon. These records are not permanent: if an owed record expires before its member claims it, the contract has no admin withdrawal path and the tokens may remain stranded. Reputation records can also expire and later start again at 100.
 
-## Testnet reference
+## Current Testnet deployment
 
-A previous README recorded this Stellar Testnet contract address: [`CAXB43DKZ5IXE23LUZ3Y3AS54CMIA6ZTBLOBEACDQXGSSN32B7ZRT55H`](https://stellar.expert/explorer/testnet/contract/CAXB43DKZ5IXE23LUZ3Y3AS54CMIA6ZTBLOBEACDQXGSSN32B7ZRT55H). It predates the persistent-storage changes. It is retained as a historical reference, not as verification of the current source. This README does not claim a new contract ID or transaction hash.
+The current contract is [`CBTGLL7T7MF4A3JRRA6XBM2OHNGNWXR22OK7JWPRYCAJEKGT3P6HOIKO`](https://stellar.expert/explorer/testnet/contract/CBTGLL7T7MF4A3JRRA6XBM2OHNGNWXR22OK7JWPRYCAJEKGT3P6HOIKO).
+
+- Wasm upload transaction: [`b5d636c858302be00d84172152c868ca110b6c5ab5f8eb8a939f35175093220e`](https://stellar.expert/explorer/testnet/tx/b5d636c858302be00d84172152c868ca110b6c5ab5f8eb8a939f35175093220e)
+- Contract deployment transaction: [`72660d48631d56468d32173b16a911cc158e06c7be985f0376dd2baa68c395df`](https://stellar.expert/explorer/testnet/tx/72660d48631d56468d32173b16a911cc158e06c7be985f0376dd2baa68c395df)
+- Wasm SHA-256: `2d73a215b6d4618b11101b9a35d89202052ddbad8d703e896f3e662b57510df9`
+
+The Stellar CLI reported both transactions successful. I also checked the contract's on-chain Wasm hash against the local Wasm file; they match. The older address `CAXB43DKZ5IXE23LUZ3Y3AS54CMIA6ZTBLOBEACDQXGSSN32B7ZRT55H` was recorded by an earlier README and refers to a prior deployment.
+
+This confirms the current contract Wasm is deployed. It does not yet document a four-member end-to-end rotation or its transaction hashes.
 
 ## Run locally
 
@@ -96,7 +104,7 @@ npm run dev --prefix app
 npm run build --prefix app
 ```
 
-`VITE_CONTRACT_ID` must identify the contract you want the frontend to call. The value currently in `.env.example` is the historical address above; replace it after deploying the current contract source. `VITE_READ_ACCOUNT` is a public testnet address used as the source account for read simulations. Native testnet XLM is the default asset; `VITE_ASSET_ID` is optional.
+`VITE_CONTRACT_ID` must identify the contract you want the frontend to call. The value in `.env.example` is the current Testnet deployment listed above. Replace it when you deploy another contract instance. `VITE_READ_ACCOUNT` is a public testnet address used as the source account for read simulations. Native testnet XLM is the default asset; `VITE_ASSET_ID` is optional.
 
 For Vercel, add the `VITE_*` values in the project's Environment Variables settings for the deployment environment, then create a new deployment. Updating variables does not change an already-built site. All `VITE_*` values are visible to browser users, so never put secret keys, seed phrases, or private credentials there.
 
