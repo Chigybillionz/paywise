@@ -7,6 +7,7 @@ import { readTestnetGroup, readTestnetReputation, type ChainGroup, type ChainRep
 import { loadGroupHistory, type HistoryEntry } from './lib/history';
 import { buildInviteUrl, getInitialGroupFromUrl } from './lib/invites';
 import { loadKnownGroupIds, rememberGroupIds } from './lib/groupRegistry';
+import { selectInitialGroup } from './lib/groupSelection.js';
 import { CreateGroupModal, JoinGroupModal } from './GroupModals';
 import { GroupOverview } from './GroupOverview';
 import { GroupsPage, LedgerPage, ReputationPage } from './AccountPages';
@@ -49,9 +50,11 @@ function App() {
   const [notice, setNotice] = useState('');
   const [modal, setModal] = useState<'create' | 'join' | null>(initialUrl.inviteCode ? 'join' : null);
   const [invitePrefill, setInvitePrefill] = useState<string | null>(initialUrl.inviteCode);
-  const [activeGroupId, setActiveGroupId] = useState<number>(initialUrl.groupId);
-  const [group, setGroup] = useState<ChainGroup | null>(null);
   const [knownGroupIds, setKnownGroupIds] = useState<number[]>(() => loadKnownGroupIds(initialUrl.groupId));
+  const initialGroupSelection = selectInitialGroup(initialUrl.groupId, knownGroupIds);
+  const [activeGroupId, setActiveGroupId] = useState<number>(initialGroupSelection.activeGroupId ?? 0);
+  const [hasActiveGroup, setHasActiveGroup] = useState(initialGroupSelection.hasActiveGroup);
+  const [group, setGroup] = useState<ChainGroup | null>(null);
   const [knownGroups, setKnownGroups] = useState<ChainGroup[]>([]);
   const [groupsLoading, setGroupsLoading] = useState(false);
   const [groupError, setGroupError] = useState('');
@@ -78,12 +81,17 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (!hasActiveGroup) {
+      setGroup(null);
+      setGroupError('');
+      return;
+    }
     let active = true;
     readTestnetGroup(activeGroupId)
       .then((value) => { if (active) { setGroup(value); setGroupError(''); } })
       .catch((error: unknown) => { if (active) { setGroup(null); setGroupError(error instanceof Error ? error.message : 'Could not read the group from Stellar Testnet.'); } });
     return () => { active = false; };
-  }, [activeGroupId]);
+  }, [activeGroupId, hasActiveGroup]);
 
   useEffect(() => {
     let active = true;
@@ -150,12 +158,12 @@ function App() {
     if (changed) {
       setReputation(null);
       setRepError('');
-      void loadGroup(activeGroupId);
+      if (hasActiveGroup) void loadGroup(activeGroupId);
       notify(`Switched to wallet ${short(address, 5)}.`);
       return;
     }
     notify(onTestnet ? 'Freighter connected on Stellar Testnet.' : 'Switch Freighter to Stellar Testnet before signing.');
-  }, [activeGroupId, loadGroup, notify, wallet]);
+  }, [activeGroupId, hasActiveGroup, loadGroup, notify, wallet]);
 
   const connect = useCallback(async () => {
     try {
@@ -186,8 +194,10 @@ function App() {
   }, [applyWallet, notify, wallet]);
 
   const switchGroup = (groupId: number) => {
-    setKnownGroupIds(rememberGroupIds(activeGroupId, groupId));
+    const previousIds = hasActiveGroup ? [activeGroupId] : [];
+    setKnownGroupIds(rememberGroupIds(...previousIds, groupId));
     setActiveGroupId(groupId);
+    setHasActiveGroup(true);
     const url = new URL(window.location.href);
     url.searchParams.set('group', String(groupId));
     url.searchParams.delete('invite');
@@ -266,6 +276,7 @@ function App() {
           <GroupOverview
             group={group}
             activeGroupId={activeGroupId}
+            hasActiveGroup={hasActiveGroup}
             groupError={groupError}
             wallet={wallet}
             isTestnet={isTestnet}

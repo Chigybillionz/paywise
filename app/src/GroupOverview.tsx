@@ -14,6 +14,7 @@ import {
   Radio,
   ShieldAlert,
   ShieldCheck,
+  Users,
   UserRoundX,
   Wallet,
   X,
@@ -32,6 +33,7 @@ import type { HistoryEntry } from './lib/history';
 type Props = {
   group: ChainGroup | null;
   activeGroupId: number;
+  hasActiveGroup: boolean;
   groupError: string;
   wallet: string;
   isTestnet: boolean;
@@ -65,6 +67,7 @@ export function GroupOverview(props: Props) {
   const {
     group,
     activeGroupId,
+    hasActiveGroup,
     groupError,
     wallet,
     isTestnet,
@@ -127,6 +130,20 @@ export function GroupOverview(props: Props) {
     }
   };
 
+  if (!hasActiveGroup) {
+    return (
+      <section className="group-access-card first-group-card">
+        <div className="empty-icon"><Users size={20} /></div>
+        <p className="eyebrow">START HERE</p>
+        <h2>No group selected yet</h2>
+        <p>Create a savings circle on this contract or open an invite code from another member. PayWise does not keep a global directory of every group.</p>
+        <div className="first-group-actions">
+          <button className="button button-primary" onClick={onCreateGroup}><Plus size={16} />Create group</button>
+          <button className="button button-light" onClick={() => onJoinGroup()}><Link2 size={16} />Join with code</button>
+        </div>
+      </section>
+    );
+  }
   if (groupError) {
     return <section className="notice-card error-card"><b>Could not load testnet group #{activeGroupId}</b><p>{groupError}</p><button className="button button-light" onClick={() => void onRefreshGroup(activeGroupId)}>Try again</button></section>;
   }

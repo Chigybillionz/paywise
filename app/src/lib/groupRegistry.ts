@@ -25,9 +25,13 @@ function saveIds(ids: Set<number>): void {
   }
 }
 
-export function loadKnownGroupIds(currentGroupId: number): number[] {
+export function loadKnownGroupIds(currentGroupId: number | null): number[] {
   const ids = new Set(readStoredIds());
-  if (Number.isSafeInteger(currentGroupId) && currentGroupId >= 0) ids.add(currentGroupId);
+  if (currentGroupId !== null && Number.isSafeInteger(currentGroupId) && currentGroupId >= 0) {
+    ids.add(currentGroupId);
+  }
+
+  if (ids.size === 0) return [];
 
   const highestKnown = Math.max(0, ...ids);
   if (highestKnown <= MAX_INITIAL_BACKFILL) {

@@ -31,14 +31,14 @@ export function buildInviteUrl(groupId: number): string {
   return url.toString();
 }
 
-export function getInitialGroupFromUrl(): { groupId: number; inviteCode: string | null } {
-  if (typeof window === 'undefined') return { groupId: 0, inviteCode: null };
+export function getInitialGroupFromUrl(): { groupId: number | null; inviteCode: string | null } {
+  if (typeof window === 'undefined') return { groupId: null, inviteCode: null };
   const params = new URLSearchParams(window.location.search);
   const invite = params.get('invite');
   const groupParam = params.get('group');
   const parsed = parseInviteCode(groupParam ?? invite ?? '');
   return {
-    groupId: parsed ?? 0,
+    groupId: parsed,
     inviteCode: invite,
   };
 }

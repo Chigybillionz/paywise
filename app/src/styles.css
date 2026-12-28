@@ -479,6 +479,20 @@ textarea {
   line-height: 1.55;
 }
 
+.first-group-card {
+  padding: 26px;
+}
+
+.first-group-card .empty-icon {
+  margin: 0;
+}
+
+.first-group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 /* Content Wrap & Page Heading */
 .content-wrap {
   max-width: 1120px;
